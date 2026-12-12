@@ -6,7 +6,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import sqlglot
 import yaml
+from sqlglot import exp
 
 from mcp_server import tools, warehouse
 
@@ -55,6 +57,24 @@ def test_the_set_is_a_real_evaluation() -> None:
     ids = [c["id"] for c in CASES]
     assert len(ids) == len(set(ids)), "case ids must be unique"
     assert 15 <= len(CASES) <= 30
+
+
+@pytest.mark.parametrize("case", [c for c in CASES if "sql" in c["expected"]],
+                         ids=[c["id"] for c in CASES if "sql" in c["expected"]])
+def test_expected_answers_never_read_the_marts(case: dict) -> None:
+    """The expected SQL must not read what the semantic layer reads, or a wrong mart would pass on both sides."""
+    tree = sqlglot.parse_one(case["expected"]["sql"], dialect="duckdb")
+    schemas = {t.db.lower() for t in tree.find_all(exp.Table) if t.db}
+    assert schemas, "the expected SQL must read schema-qualified tables"
+    assert schemas <= {"bronze", "silver", "gold"}, f"expected SQL reads {sorted(schemas)}"
+
+
+def test_some_answers_are_recomputed_from_bronze() -> None:
+    def schemas(sql: str) -> set:
+        return {t.db for t in sqlglot.parse_one(sql, dialect="duckdb").find_all(exp.Table) if t.db}
+
+    from_bronze = [c["id"] for c in CASES if "sql" in c["expected"] and schemas(c["expected"]["sql"]) == {"bronze"}]
+    assert len(from_bronze) >= 3, from_bronze
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
