@@ -44,7 +44,8 @@ jobs:
         run: dbt deps --profiles-dir .
         working-directory: reference-stack/dbt
       - name: dbt build from a fresh clone in under two minutes (AC-1), with the loads through October 31
-        run: timeout 120 dbt build --profiles-dir . --vars '{loaded_through: "2026-10-31 23:59:59"}'
+        run: >-
+          timeout 120 dbt build --profiles-dir . --vars '{loaded_through: "2026-10-31 23:59:59"}'
         working-directory: reference-stack/dbt
       - name: A second build takes the later loads (late lines, a late cancellation) incrementally
         run: dbt build --profiles-dir .
