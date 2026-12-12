@@ -39,16 +39,16 @@ decisions with their data.
 
 | A posting asks for | Where it is proven |
 |---|---|
-| dbt, incremental and dimensional modeling | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (43 models, 241 tests), [CS-04](case-studies/04-lakehouse-every-15-minutes.md) (`d_` / `f_` Gold, incremental merge), [reference stack](reference-stack/README.md) (runnable) |
+| dbt, incremental and dimensional modeling | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (43 models, 241 tests), [CS-04](case-studies/04-lakehouse-every-15-minutes.md) (`d_` / `f_` Gold, incremental merge), [reference stack](reference-stack/README.md) (runnable star schema: `dim_` / `fct_` marts next to Gold) |
 | Snowflake, Redshift and other warehouses | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md), [CS-04](case-studies/04-lakehouse-every-15-minutes.md) (Redshift first, then Snowflake on Iceberg), [reference stack](reference-stack/README.md) (DuckDB) |
 | Ingestion: Fivetran, Airbyte, CDC | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (Fivetran, n8n), [CS-04](case-studies/04-lakehouse-every-15-minutes.md) (Airbyte CDC into Iceberg) |
 | Orchestration | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (Dagster, rebuilds only what changed), [CS-04](case-studies/04-lakehouse-every-15-minutes.md) (scheduled builds on AWS) |
 | Data quality, testing and CI/CD | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (6 required checks), [CS-02](case-studies/02-producer-consumer-contract.md) (contracts, shadow builds), [reference stack](reference-stack/README.md) (CI from a fresh clone) |
 | Data governance: access, ownership, contracts, cost attribution | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (least privilege, cost owned per client), [CS-02](case-studies/02-producer-consumer-contract.md) (versioned contracts), [CS-05](case-studies/05-agentic-extraction-platform.md) (LGPD) |
 | BI and stakeholder-facing analytics | [CS-03](case-studies/03-inventory-intelligence-product.md), [CS-07](case-studies/07-self-service-bi-and-design-process.md) (Power BI, PL-300, 200+ users) |
-| AI on data: semantic layer, text-to-SQL, MCP, LLM extraction | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (MCP server over Gold), [CS-03](case-studies/03-inventory-intelligence-product.md) (text-to-SQL over a semantic view), [CS-04](case-studies/04-lakehouse-every-15-minutes.md) (text-to-SQL with golden queries), [CS-05](case-studies/05-agentic-extraction-platform.md) |
+| AI on data: semantic layer, text-to-SQL, MCP, LLM extraction | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (MCP server over Gold), [CS-03](case-studies/03-inventory-intelligence-product.md) (text-to-SQL over a semantic view), [CS-04](case-studies/04-lakehouse-every-15-minutes.md) (text-to-SQL with golden queries), [CS-05](case-studies/05-agentic-extraction-platform.md), [reference stack](reference-stack/README.md#connect-an-ai-agent-over-mcp) (runnable: a read-only MCP server over the dbt Semantic Layer, with a 24-question evaluation set in CI) |
 | AI-assisted engineering with judgment (Claude Code) | [CS-06](case-studies/06-agentic-delivery-at-scale.md), [Playbook](practices/agentic-delivery-playbook.md) |
-| Python | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (151 pytest tests), [CS-05](case-studies/05-agentic-extraction-platform.md), [reference stack](reference-stack/README.md) |
+| Python | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (151 pytest tests), [CS-05](case-studies/05-agentic-extraction-platform.md), [reference stack](reference-stack/README.md) (84 pytest tests) |
 | Working with stakeholders | [CS-03](case-studies/03-inventory-intelligence-product.md) (acceptance with the planner), [Method](practices/requirements-and-design-thinking.md) |
 
 ---
@@ -97,10 +97,11 @@ written for this portfolio; the sources are in [`demos/`](demos/README.md).
 ## Reference stack (runnable)
 
 [`reference-stack/`](reference-stack/README.md) reproduces the patterns above on synthetic data, written from
-scratch for this portfolio: a dbt project on DuckDB with Bronze, Silver and Gold layers, late corrections and
-cancellations built into the data on purpose, enforced contracts on Gold, 45 tests, and a CI job that builds it
-from a fresh clone on every pull request in under two minutes. Clone, `pip install`, `dbt build`. The
-[roadmap](reference-stack/ROADMAP.md) lists what comes next.
+scratch for this portfolio: a dbt project on DuckDB with Bronze, Silver and Gold layers and a star schema next to
+Gold; late corrections and cancellations built into the data on purpose; enforced contracts and 78 data tests; a
+dbt Semantic Layer with 17 metrics; a read-only MCP server that lets an AI agent query those metrics, checked by a
+24-question evaluation set; SQL lint; and a CI job that builds and checks all of it from a fresh clone on every
+pull request. Clone, `pip install`, `dbt build`. The [roadmap](reference-stack/ROADMAP.md) lists what comes next.
 
 ## Method
 
