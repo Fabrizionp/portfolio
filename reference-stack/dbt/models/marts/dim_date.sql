@@ -1,11 +1,19 @@
--- One row per calendar day of every year the orders touch. date_key is the integer yyyymmdd that the facts carry;
--- date_day is also the time spine the semantic layer joins to for cumulative and period-over-period metrics.
-with bounds as (
+-- One row per calendar day of every year the orders or the stock snapshots touch. date_key is the integer yyyymmdd
+-- the facts carry; date_day is also the time spine the semantic layer joins to for cumulative metrics.
+with event_days as (
+
+    select order_date as event_day from {{ ref('slv_orders') }}
+    union all
+    select snapshot_date from {{ ref('slv_inventory_daily') }}
+
+),
+
+bounds as (
 
     select
-        date_trunc('year', min(order_date))::date                                      as first_day,
-        (date_trunc('year', max(order_date)) + interval 1 year - interval 1 day)::date as last_day
-    from {{ ref('slv_orders') }}
+        date_trunc('year', min(event_day))::date                                      as first_day,
+        (date_trunc('year', max(event_day)) + interval 1 year - interval 1 day)::date as last_day
+    from event_days
 
 ),
 

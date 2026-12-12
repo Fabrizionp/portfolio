@@ -4,7 +4,11 @@ select
     {{ dbt_utils.generate_surrogate_key(['sku']) }}::varchar as product_key,
     sku::varchar                                             as sku,
     product_name::varchar                                    as product_name,
-    regexp_replace(product_name, ' (S|M|L)$', '')::varchar   as product_line,
+    case
+        when size <> 'STD' and product_name like '% ' || size
+            then left(product_name, length(product_name) - length(size) - 1)
+        else product_name
+    end::varchar                                             as product_line,
     category::varchar                                        as category,
     size::varchar                                            as size,
     unit_cost::decimal(10, 2)                                as unit_cost,
