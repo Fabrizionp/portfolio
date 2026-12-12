@@ -3,8 +3,11 @@
 Claude Code sends the tool call as JSON on stdin. When an Edit, Write or NotebookEdit targets a seed CSV
 (dbt/seeds/*.csv, written by data/generate.py) or a sample (samples/*.md, written by scripts/export_samples.py),
 the hook exits 2: the edit is blocked and the message on stderr tells the agent which command regenerates the
-file. Every other call exits 0 and goes through the normal permission flow. CI's --check steps are the backstop
-for anything that reaches the files another way.
+file. It also exits 2 when it cannot read the call (malformed JSON, no target path): a guard that cannot see
+what it guards blocks. Every other call exits 0 and goes through the normal permission flow. CI's --check steps
+are the backstop for anything that reaches the files another way.
+
+protect_generated.sh starts this file with python3 or python, whichever works.
 """
 from __future__ import annotations
 
@@ -19,12 +22,25 @@ GENERATED = {
 }
 
 
-def verdict(call: dict) -> str | None:
-    """The reason to block this tool call, or None to let it through."""
-    tool_input = call.get("tool_input") or {}
-    target = tool_input.get("file_path") or tool_input.get("notebook_path")
-    if not target:
+FILE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+
+
+class Malformed(Exception):
+    pass
+
+
+def verdict(call: object) -> str | None:
+    """The reason to block this tool call, or None to let it through. Raises Malformed when it cannot tell."""
+    if not isinstance(call, dict) or not isinstance(call.get("tool_name"), str):
+        raise Malformed("the hook input is not a tool call")
+    if call["tool_name"] not in FILE_TOOLS:
         return None
+    tool_input = call.get("tool_input")
+    if not isinstance(tool_input, dict):
+        raise Malformed("the tool call has no tool_input")
+    target = tool_input.get("file_path") or tool_input.get("notebook_path")
+    if not isinstance(target, str) or not target:
+        raise Malformed(f"{call['tool_name']} has no file path")
     path = Path(target)
     if not path.is_absolute():
         path = Path(call.get("cwd") or Path.cwd()) / path
@@ -43,10 +59,10 @@ def verdict(call: dict) -> str | None:
 
 def main() -> int:
     try:
-        call = json.load(sys.stdin)
-    except json.JSONDecodeError:
-        return 0
-    reason = verdict(call)
+        reason = verdict(json.loads(sys.stdin.read()))
+    except (json.JSONDecodeError, UnicodeDecodeError, Malformed) as err:
+        print(f"protect_generated: cannot read the tool call ({err}), so the edit is blocked", file=sys.stderr)
+        return 2
     if reason:
         print(reason, file=sys.stderr)
         return 2

@@ -7,23 +7,38 @@ and `ROADMAP.md` for what comes next. This file is the working agreement.
 ## Commands (run from `reference-stack/`, in a venv, exactly as CI runs them)
 
 ```bash
-pip install -r requirements-dev.txt
+pip install -r requirements-dev.txt -c constraints.txt
 python data/generate.py --check                    # seeds match the generator
-cd dbt && dbt deps --profiles-dir .
-dbt build --profiles-dir .                         # seeds, models, 78 data tests; run it twice, the second must pass too
+cd dbt
+dbt deps --profiles-dir .
+dbt build --profiles-dir . --vars '{loaded_through: "2026-10-31 23:59:59"}'   # first load, as CI replays it
+dbt build --profiles-dir .                         # the later loads, incrementally
+cd ..
+python scripts/export_samples.py --check           # committed samples match the build
+cd dbt
+dbt build --profiles-dir .                         # a third build must change nothing
 sqlfluff lint models tests                         # SQL lint, dbt templater (config in dbt/.sqlfluff)
 mf validate-configs                                # semantic layer, including the checks against DuckDB
-cd .. && python scripts/export_samples.py --check  # committed samples match the build
+dbt docs generate --static --profiles-dir .        # the docs site CI publishes
+cd ..
 python -m pytest                                   # evaluation set, guards, MCP protocol, hook
 ```
 
-A change is done when all of these pass. On Windows set `PYTHONUTF8=1` before `mf` (its spinner needs UTF-8). If
-dbt reports two metrics with the same name right after a YAML edit, it is partial parsing: add `--no-partial-parse`.
+After changing the generator or a model, regenerate with `python data/generate.py`, `dbt build --profiles-dir .`
+and `python scripts/export_samples.py`; `dbt parse --profiles-dir .` is enough to check YAML. A change is done when
+every command above passes. On Windows set `PYTHONUTF8=1` before `mf` (its spinner needs UTF-8). If dbt reports two
+metrics with the same name right after a YAML edit, it is partial parsing: add `--no-partial-parse`.
+
+**What loads when.** `.claude/settings.json` (the allowlist of exactly these commands, the deny rules for
+`--add-package`, `--target` and `--library-path`, and the hook below) loads only when Claude Code is started in
+`reference-stack/`. Started at the repository root, Claude Code still reads this file when it touches a file here,
+but the hook and the allowlist do not apply; CI's `--check` steps still do.
 
 ## Rules
 
 1. **Seeds are generated.** Never edit `dbt/seeds/*.csv`. Change `data/generate.py`, run it, rebuild. A Claude
-   Code hook (`.claude/hooks/protect_generated.py`) blocks hand edits; CI's `--check` blocks the rest.
+   Code hook (`.claude/hooks/protect_generated.py`, started with python3 or python by `protect_generated.sh`)
+   blocks hand edits, and blocks when it cannot read the call; CI's `--check` blocks the rest.
 2. **Samples are generated.** Never edit `samples/*.md`; run `python scripts/export_samples.py` after the build.
    The same hook blocks hand edits.
 3. **Contracts change only with a version bump.** Gold and marts have enforced contracts. Adding a column means
