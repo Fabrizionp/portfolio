@@ -6,3 +6,4 @@ select
     on_order::integer     as on_order,
     loaded_at::timestamp  as loaded_at
 from {{ ref('inventory_snapshots') }}
+where loaded_at <= '{{ var("loaded_through") }}'::timestamp  -- replay the loads up to a moment

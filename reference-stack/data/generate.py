@@ -7,7 +7,7 @@ customers and every number are made up for this portfolio.
 The data carries the situations the pipeline has to handle:
 - orders whose status changed after the first load (the later version must win);
 - order lines delivered twice, the second time with the corrected quantity (the correction must win);
-- cancelled orders (never a sale);
+- cancelled orders (never a sale), one of them cancelled months after its lines were loaded;
 - inventory snapshots delivered twice (the duplicate must not double the stock);
 - stocking channels (AWD, the Shopify 3PL) whose demand is the sales of the channels they supply.
 """
@@ -101,6 +101,7 @@ def make_orders(rng: random.Random, products, weights):
             ts = datetime(day.year, day.month, day.day, rng.randint(6, 22), rng.randint(0, 59), rng.randint(0, 59))
             status = rng.choices(["fulfilled", "cancelled", "returned"], [0.94, 0.04, 0.02])[0]
             loaded = ts + timedelta(minutes=rng.randint(5, 240))
+            lines_loaded = loaded                  # the lines arrive with the first version of the header
             customer = f"C{rng.randint(1, 2600):05d}"
             if status == "cancelled" and rng.random() < 0.5:
                 # the first load said fulfilled; the cancellation arrived as a later version of the same order
@@ -115,12 +116,18 @@ def make_orders(rng: random.Random, products, weights):
                 qty = rng.choices([1, 2, 3], [0.75, 0.2, 0.05])[0]
                 discount = round(qty * price[sku] * 0.10, 2) if rng.random() < 0.15 else 0.0
                 line = {"order_id": order_id, "line_no": line_no, "sku": sku, "quantity": qty,
-                        "unit_price": f"{price[sku]:.2f}", "discount": f"{discount:.2f}", "loaded_at": fmt(loaded)}
+                        "unit_price": f"{price[sku]:.2f}", "discount": f"{discount:.2f}",
+                        "loaded_at": fmt(lines_loaded)}
                 if rng.random() < 0.02:
                     # the first load carried the wrong quantity; the later version is the truth
                     lines.append(dict(line, quantity=qty + 1))
-                    line = dict(line, loaded_at=fmt(loaded + timedelta(days=1, hours=2)))
+                    line = dict(line, loaded_at=fmt(lines_loaded + timedelta(days=1, hours=2)))
                 lines.append(line)
+    # A cancellation that arrives the morning after as_of for an order placed and loaded in the first week: its
+    # lines are far outside the incremental lookback, so only re-reading changed orders can remove them.
+    first = next(o for o in orders if o["order_status"] == "fulfilled")
+    late = datetime(AS_OF.year, AS_OF.month, AS_OF.day) + timedelta(days=1, hours=9)
+    orders.append(dict(first, order_status="cancelled", loaded_at=fmt(late)))
     return orders, lines
 
 

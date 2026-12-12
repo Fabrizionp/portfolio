@@ -1,31 +1,63 @@
 {{ config(
     materialized='incremental',
     incremental_strategy='delete+insert',
-    unique_key='line_key'
+    unique_key='line_key',
+    post_hook="
+        delete from {{ this }}
+        where order_id in (select o.order_id from {{ ref('slv_orders') }} as o where o.order_status = 'cancelled')
+    "
 ) }}
 
--- Incremental with a lookback: every run re-reads the last `lookback_days` of loads, so a late or corrected line
--- replaces the version already in the table instead of sitting next to it. Within the window the latest version
--- wins. Cancelled orders are not sales and never reach this table.
+-- depends_on: {{ ref('brz_orders') }}
+-- Incremental with a lookback. Every run re-reads two sets of lines: the ones loaded in the last `lookback_days`
+-- (so a late or corrected line replaces the version already in the table) and every line of an order whose header
+-- got a new version in that window (so a status change reaches lines loaded long before). Within what is re-read
+-- the latest version of each line wins. Cancelled orders are not sales: their lines never enter, and the post-hook
+-- removes the lines of an order whose cancellation arrived after its lines were already here.
 
-with lines as (
+with
+
+{% if is_incremental() %}
+
+    cutoff as (
+
+        select
+            coalesce(max(t.loaded_at), '1900-01-01'::timestamp)
+            - interval {{ var('lookback_days') }} day as loaded_after
+        from {{ this }} as t
+
+    ),
+
+    changed_orders as (
+
+        select distinct o.order_id
+        from {{ ref('brz_orders') }} as o
+        cross join cutoff
+        where o.loaded_at > cutoff.loaded_after
+
+    ),
+
+{% endif %}
+
+lines as (
 
     select
-        order_id || '-' || line_no as line_key,
-        order_id,
-        line_no,
-        sku,
-        quantity,
-        unit_price,
-        discount,
-        loaded_at
-    from {{ ref('brz_order_lines') }}
+        l.order_id || '-' || l.line_no as line_key,
+        l.order_id,
+        l.line_no,
+        l.sku,
+        l.quantity,
+        l.unit_price,
+        l.discount,
+        l.loaded_at
+    from {{ ref('brz_order_lines') }} as l
     {% if is_incremental() %}
-        where loaded_at > (
-            select coalesce(max(t.loaded_at), '1900-01-01'::timestamp) from {{ this }} as t
-        ) - interval {{ var('lookback_days') }} day
+        cross join cutoff
+        where
+            l.loaded_at > cutoff.loaded_after
+            or l.order_id in (select c.order_id from changed_orders as c)
     {% endif %}
-    qualify row_number() over (partition by order_id, line_no order by loaded_at desc) = 1
+    qualify row_number() over (partition by l.order_id, l.line_no order by l.loaded_at desc) = 1
 
 )
 

@@ -7,3 +7,4 @@ select
     order_status::varchar as order_status,
     loaded_at::timestamp  as loaded_at
 from {{ ref('orders') }}
+where loaded_at <= '{{ var("loaded_through") }}'::timestamp  -- replay the loads up to a moment

@@ -1,7 +1,8 @@
-# The reference stack builds from a fresh clone on every pull request: seeds regenerated and compared, dbt build on
-# DuckDB under the two-minute budget (AC-1), a second build that must change nothing, the committed samples compared
-# with the build, SQL lint, the semantic layer validated against the warehouse, and pytest (the agent evaluation set,
-# the MCP server's guards and protocol, the Claude Code hook). No secrets, no warehouse account.
+# The reference stack builds from a fresh clone on every pull request: seeds regenerated and compared; dbt build on
+# DuckDB under the two-minute budget (AC-1) with the loads through October 31; a second build that takes the later
+# loads incrementally and must land on the committed samples; a third that must change nothing; SQL lint; the
+# semantic layer validated against the warehouse; the dbt docs generated; and pytest (the agent evaluation set, the
+# MCP server's guards and protocol, the Claude Code hook). No secrets, no warehouse account.
 name: reference-stack
 
 on:
@@ -41,13 +42,18 @@ jobs:
       - name: dbt deps
         run: dbt deps --profiles-dir .
         working-directory: reference-stack/dbt
-      - name: dbt build from a fresh clone in under two minutes (AC-1)
-        run: timeout 120 dbt build --profiles-dir .
+      - name: dbt build from a fresh clone in under two minutes (AC-1), with the loads through October 31
+        run: timeout 120 dbt build --profiles-dir . --vars '{loaded_through: "2026-10-31 23:59:59"}'
         working-directory: reference-stack/dbt
-      - name: A second build changes nothing (the incremental model is idempotent)
+      - name: A second build takes the later loads (late lines, a late cancellation) incrementally
         run: dbt build --profiles-dir .
         working-directory: reference-stack/dbt
-      - name: Committed samples match the build
+      - name: Committed samples (written by one full build) match the incremental result
+        run: python scripts/export_samples.py --check
+      - name: A third build changes nothing (the incremental model is idempotent)
+        run: dbt build --profiles-dir .
+        working-directory: reference-stack/dbt
+      - name: Committed samples still match
         run: python scripts/export_samples.py --check
       - name: SQL lint (sqlfluff, dbt templater)
         run: sqlfluff lint models tests
