@@ -4,6 +4,26 @@ All notable changes to this portfolio. The format follows [Keep a Changelog](htt
 and the versions follow [Semantic Versioning](https://semver.org/): a new case study or practice is a minor
 version, a correction is a patch.
 
+## [1.5.0] · 2026-12-12
+
+### Added
+- `reference-stack/`, wave 2 of Phase 2: a star schema next to Gold (`dim_date`, `dim_product`, `dim_channel`,
+  `fct_order_lines`, `fct_orders`, `fct_inventory_daily`) with enforced contracts, key constraints, a relationships
+  test on every foreign key and a reconciliation to Gold to the cent; the dbt Semantic Layer on those models
+  (MetricFlow, dbt's v2 YAML, 17 metrics, `dim_date` as the time spine).
+- A read-only MCP server (`python -m mcp_server`, official `mcp` SDK): `list_metrics`, `describe_metric`,
+  `query_metric` (compiled by MetricFlow), `list_tables` and a guarded `run_sql`, with provenance on every answer;
+  connection snippets for Claude Code and Claude Desktop.
+- `evals/questions.yml`: 24 business questions with the tool call and an expected answer computed by independent
+  SQL; pytest runs them with the guard, protocol, reconciliation and hook tests (84 tests).
+- `reference-stack/CLAUDE.md` and `.claude/settings.json` with a hook that blocks hand edits of generated files.
+- sqlfluff with the dbt templater (`dbt/.sqlfluff`); `samples/mcp_query_metric.md`.
+
+### Changed
+- The `reference-stack` workflow also runs sqlfluff, `mf validate-configs` and pytest.
+- Models and tests reformatted to the lint rules; the Gold output is unchanged (the samples check passes).
+- Reference-stack README and roadmap: wave 2 delivered (AC-9 to AC-15 met); next waves are warehouses (Snowflake,
+  BigQuery), orchestration (Dagster, Airflow with Cosmos) and a BI layer over the semantic layer.
 ## [1.4.0] · 2026-12-12
 
 ### Added
@@ -86,4 +106,5 @@ version, a correction is a patch.
 - The hub: seven case studies, two practice documents, the reference-stack roadmap, three synthetic-data demos
   and their screenshots.
 
+[1.5.0]: https://github.com/Fabrizionp/portfolio/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/Fabrizionp/portfolio/releases/tag/v1.4.0
