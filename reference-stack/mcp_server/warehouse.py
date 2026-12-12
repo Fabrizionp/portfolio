@@ -78,7 +78,7 @@ def connect() -> duckdb.DuckDBPyConnection:
     try:
         return duckdb.connect(str(DB_PATH), read_only=True, config=CONNECTION_CONFIG)
     except duckdb.Error as err:
-        raise RefusedError(refusal_for(err)) from err
+        raise RefusedError(refusal_for(err, opening=True)) from err
 
 
 # ---- layer 1: two parsers --------------------------------------------------------------------------------------

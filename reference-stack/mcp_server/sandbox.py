@@ -53,10 +53,11 @@ def to_json_value(value: Any, max_cell: int | None = None, cut: list | None = No
     return str(value)
 
 
-def refusal_for(err: Exception) -> str:
+def refusal_for(err: Exception, opening: bool = False) -> str:
     text = str(err).splitlines()[0] if str(err) else type(err).__name__
-    if isinstance(err, duckdb.IOException) and "lock" in text.lower():
-        return "the database file is locked by another process (a dbt build is probably running); retry when it ends"
+    if isinstance(err, duckdb.IOException) and (opening or "lock" in text.lower()):
+        return ("the database file could not be opened; another process, usually a running dbt build, holds it. "
+                f"Retry when the build ends. ({text})")
     return f"DuckDB refused the query: {text}"
 
 
@@ -65,7 +66,7 @@ def run(request: dict) -> dict:
     try:
         con = duckdb.connect(request["db"], read_only=True, config=CONNECTION_CONFIG)
     except duckdb.Error as err:
-        return {"error": refusal_for(err)}
+        return {"error": refusal_for(err, opening=True)}
     try:
         cursor = con.execute(request["sql"])
         columns = [d[0] for d in cursor.description]

@@ -168,3 +168,12 @@ def test_query_metric_reads_only_the_marts() -> None:
     answer = tools.query_metric(["average_order_value"], group_by=["channel__channel_code"])
     assert answer["provenance"]["relations"] == ["marts.dim_channel", "marts.fct_order_lines", "marts.fct_orders"]
     assert answer["provenance"]["metrics"] == [{"name": "average_order_value", "definition": "net_revenue / orders"}]
+
+
+def test_a_build_holding_the_file_gets_a_refusal_that_says_so() -> None:
+    writer = duckdb.connect(str(warehouse.DB_PATH))          # what a running dbt build looks like
+    try:
+        with pytest.raises(warehouse.RefusedError, match="another process"):
+            warehouse.execute("select 1 as one", 1)
+    finally:
+        writer.close()
