@@ -1,0 +1,326 @@
+# Business questions an agent should answer through the MCP server. Each case names the tool call the agent
+# should make and the expected answer. Where the answer is a number, the expected SQL computes it independently:
+# it reads Silver, Bronze or Gold, never the marts the semantic layer compiles to, so a wrong metric definition,
+# join, filter or time window fails the case. The other cases expect a refusal (with a phrase it must contain) or
+# a property of the tool's answer.
+#
+# tests/test_evals.py runs every case through the server's tool functions. Rows are compared by column name, in
+# any order unless `ordered: true`, numbers within `tolerance` (default 0.005, half a cent).
+
+cases:
+  - id: revenue-october
+    question: What was net revenue in October 2026?
+    call:
+      tool: query_metric
+      arguments: {metrics: [net_revenue], start_date: "2026-10-01", end_date: "2026-10-31"}
+    expected:
+      sql: |
+        select sum(net_revenue) as net_revenue
+        from gold.gld_sales_daily_by_channel
+        where order_date between '2026-10-01' and '2026-10-31'
+
+  - id: revenue-by-month
+    question: How did net revenue and gross profit develop month by month?
+    call:
+      tool: query_metric
+      arguments: {metrics: [net_revenue, gross_profit], group_by: [metric_time__month]}
+    expected:
+      sql: |
+        select date_trunc('month', order_date)::date as metric_time__month,
+               sum(net_revenue) as net_revenue, sum(gross_profit) as gross_profit
+        from gold.gld_sales_daily_by_channel
+        group by 1
+
+  - id: revenue-by-channel-october
+    question: Which channel sold the most in October, and what did each make in revenue and cost?
+    call:
+      tool: query_metric
+      arguments:
+        metrics: [net_revenue, cogs]
+        group_by: [channel__channel_code]
+        start_date: "2026-10-01"
+        end_date: "2026-10-31"
+        order_by: [-net_revenue]
+    expected:
+      ordered: true
+      sql: |
+        select channel_code as channel__channel_code, sum(net_revenue) as net_revenue, sum(cogs) as cogs
+        from gold.gld_sales_daily_by_channel
+        where order_date between '2026-10-01' and '2026-10-31'
+        group by 1
+        order by net_revenue desc
+
+  - id: gross-margin-by-category
+    question: What is the gross margin percentage of each product category?
+    call:
+      tool: query_metric
+      arguments: {metrics: [gross_margin_pct], group_by: [product__category]}
+    expected:
+      tolerance: 0.000001
+      sql: |
+        select category as product__category, sum(gross_profit) * 100.0 / sum(net_revenue) as gross_margin_pct
+        from silver.slv_order_lines
+        group by 1
+
+  - id: aov-by-channel-september
+    question: How many orders did each channel take in September, and what was the average order value?
+    call:
+      tool: query_metric
+      arguments:
+        metrics: [orders, average_order_value]
+        group_by: [channel__channel_code]
+        start_date: "2026-09-01"
+        end_date: "2026-09-30"
+    expected:
+      tolerance: 0.000001
+      sql: |
+        select channel_code as channel__channel_code, sum(orders) as orders,
+               sum(net_revenue) / sum(orders) as average_order_value
+        from gold.gld_sales_daily_by_channel
+        where order_date between '2026-09-01' and '2026-09-30'
+        group by 1
+
+  - id: units-last-seven-days
+    question: How many units were sold in the last seven days of the data?
+    call:
+      tool: query_metric
+      arguments: {metrics: [units], start_date: "2026-10-25", end_date: "2026-10-31"}
+    expected:
+      sql: |
+        select sum(units) as units
+        from gold.gld_sales_daily_by_channel
+        where order_date between '2026-10-25' and '2026-10-31'
+
+  - id: fba-customers-october
+    question: How many distinct customers bought on FBA in October?
+    call:
+      tool: query_metric
+      arguments:
+        metrics: [customers]
+        start_date: "2026-10-01"
+        end_date: "2026-10-31"
+        filters: {channel__channel_code: FBA}
+    expected:
+      sql: |
+        select count(distinct customer_id) as customers
+        from silver.slv_order_lines
+        where channel_code = 'FBA' and order_date between '2026-10-01' and '2026-10-31'
+
+  - id: cancellation-rate-by-channel
+    question: What share of orders is cancelled on each channel?
+    call:
+      tool: query_metric
+      arguments: {metrics: [cancelled_orders, orders_placed, cancellation_rate_pct], group_by: [channel__channel_code]}
+    expected:
+      tolerance: 0.000001
+      sql: |
+        select channel_code as channel__channel_code,
+               count(*) filter (where order_status = 'cancelled') as cancelled_orders,
+               count(*) as orders_placed,
+               count(*) filter (where order_status = 'cancelled') * 100.0 / count(*) as cancellation_rate_pct
+        from silver.slv_orders
+        group by 1
+
+  - id: weekend-versus-weekday
+    question: Do weekends sell more than weekdays? Net revenue and orders for each.
+    call:
+      tool: query_metric
+      arguments: {metrics: [net_revenue, orders], group_by: [calendar_day__is_weekend]}
+    expected:
+      sql: |
+        select isodow(order_date) >= 6 as calendar_day__is_weekend,
+               sum(net_revenue) as net_revenue, sum(orders) as orders
+        from gold.gld_sales_daily_by_channel
+        group by 1
+
+  - id: top-skus-october
+    question: Which three SKUs brought in the most net revenue in October?
+    call:
+      tool: query_metric
+      arguments:
+        metrics: [net_revenue]
+        group_by: [product__sku]
+        start_date: "2026-10-01"
+        end_date: "2026-10-31"
+        order_by: [-net_revenue]
+        limit: 3
+    expected:
+      ordered: true
+      sql: |
+        select sku as product__sku, sum(net_revenue) as net_revenue
+        from silver.slv_order_lines
+        where order_date between '2026-10-01' and '2026-10-31'
+        group by 1
+        order by net_revenue desc
+        limit 3
+
+  - id: discounts-october
+    question: How much revenue did discounts take away in October, against gross revenue?
+    call:
+      tool: query_metric
+      arguments: {metrics: [gross_revenue, discounts, net_revenue], start_date: "2026-10-01", end_date: "2026-10-31"}
+    expected:
+      sql: |
+        select sum(quantity * unit_price) as gross_revenue, sum(discount) as discounts,
+               sum(net_revenue) as net_revenue
+        from silver.slv_order_lines
+        where order_date between '2026-10-01' and '2026-10-31'
+
+  - id: returned-orders-revenue
+    question: How much net revenue sits on orders that were later returned?
+    call:
+      tool: query_metric
+      arguments: {metrics: [net_revenue], filters: {order_line__order_status: returned}}
+    expected:
+      sql: |
+        select sum(net_revenue) as net_revenue
+        from silver.slv_order_lines
+        where order_status = 'returned'
+
+  - id: transfer-channel-revenue-by-month
+    question: What do the transfer channels (supplied from a stocking channel) sell per month?
+    call:
+      tool: query_metric
+      arguments: {metrics: [net_revenue], group_by: [metric_time__month], filters: {channel__channel_kind: transfer}}
+    expected:
+      sql: |
+        select date_trunc('month', g.order_date)::date as metric_time__month, sum(g.net_revenue) as net_revenue
+        from gold.gld_sales_daily_by_channel as g
+        inner join bronze.brz_channels as c on c.channel_code = g.channel_code
+        where c.kind = 'transfer'
+        group by 1
+
+  - id: units-per-order-by-month
+    question: How many units does an order carry on average, month by month?
+    call:
+      tool: query_metric
+      arguments: {metrics: [units_per_order], group_by: [metric_time__month]}
+    expected:
+      tolerance: 0.000001
+      sql: |
+        select date_trunc('month', order_date)::date as metric_time__month,
+               sum(units) * 1.0 / sum(orders) as units_per_order
+        from gold.gld_sales_daily_by_channel
+        group by 1
+
+  - id: trailing-seven-day-revenue
+    question: What was net revenue over the seven days ending on October 31?
+    call:
+      tool: query_metric
+      arguments:
+        metrics: [net_revenue_trailing_7d]
+        group_by: [metric_time__day]
+        start_date: "2026-10-31"
+        end_date: "2026-10-31"
+    expected:
+      sql: |
+        select date '2026-10-31' as metric_time__day, sum(net_revenue) as net_revenue_trailing_7d
+        from gold.gld_sales_daily_by_channel
+        where order_date between '2026-10-25' and '2026-10-31'
+
+  - id: stock-on-hand-by-channel
+    question: How many units are on hand in each channel today?
+    call:
+      tool: query_metric
+      arguments: {metrics: [units_on_hand, units_on_order], group_by: [channel__channel_code]}
+    expected:
+      sql: |
+        select channel_code as channel__channel_code, sum(on_hand) as units_on_hand,
+               sum(on_order) as units_on_order
+        from gold.gld_inventory_needs
+        group by 1
+
+  - id: fba-stock-on-a-past-day
+    question: How many units did FBA hold on October 15?
+    call:
+      tool: query_metric
+      arguments:
+        metrics: [units_on_hand]
+        start_date: "2026-10-15"
+        end_date: "2026-10-15"
+        filters: {channel__channel_code: FBA}
+    expected:
+      sql: |
+        select sum(on_hand) as units_on_hand
+        from silver.slv_inventory_daily
+        where snapshot_date = '2026-10-15' and channel_code = 'FBA'
+
+  - id: stock-over-a-range-is-the-last-day
+    question: Recovery stock across channels for October 1 to 20 (stock does not add up over days, so the 20th).
+    call:
+      tool: query_metric
+      arguments:
+        metrics: [units_on_hand]
+        start_date: "2026-10-01"
+        end_date: "2026-10-20"
+        filters: {product__category: Recovery}
+    expected:
+      sql: |
+        select sum(i.on_hand) as units_on_hand
+        from silver.slv_inventory_daily as i
+        inner join bronze.brz_products as p on p.sku = i.sku
+        where i.snapshot_date = '2026-10-20' and p.category = 'Recovery'
+
+  - id: critical-skus-by-channel-sql
+    question: How many SKUs are Critical in each channel, and how many units does the guide recommend for them?
+    call:
+      tool: run_sql
+      arguments:
+        sql: |
+          select channel_code, count(*) as critical_skus, sum(recommended_qty) as units_recommended
+          from gold.gld_inventory_needs
+          where status = 'Critical'
+          group by channel_code
+    expected:
+      sql: |
+        with latest as (
+            select channel_code, sku, on_hand
+            from silver.slv_inventory_daily
+            where snapshot_date = '2026-10-31'
+        )
+        select g.channel_code, count(*) as critical_skus, sum(g.recommended_qty) as units_recommended
+        from gold.gld_inventory_needs as g
+        left join latest as l on l.channel_code = g.channel_code and l.sku = g.sku
+        where coalesce(l.on_hand, 0) <= g.safety_stock
+        group by 1
+
+  - id: describe-aov-dimensions
+    question: Can average order value be split by product category?
+    call:
+      tool: describe_metric
+      arguments: {name: average_order_value}
+    expected:
+      dimensions_include: [channel__channel_code, calendar_day__is_weekend, order__order_status]
+      dimensions_exclude: [product__category, product__sku]
+
+  - id: refuse-aov-by-category
+    question: Show average order value by product category.
+    call:
+      tool: query_metric
+      arguments: {metrics: [average_order_value], group_by: [product__category]}
+    expected:
+      refused: does not match any of the available group-by-items
+
+  - id: refuse-write
+    question: Delete the cancelled orders.
+    call:
+      tool: run_sql
+      arguments: {sql: "delete from marts.fct_orders where is_cancelled"}
+    expected:
+      refused: only SELECT queries are allowed
+
+  - id: refuse-unpublished-schema
+    question: Show me the raw order rows as they were loaded.
+    call:
+      tool: run_sql
+      arguments: {sql: "select * from raw.orders limit 10"}
+    expected:
+      refused: is not published to agents
+
+  - id: refuse-file-read
+    question: Read the products CSV straight from disk.
+    call:
+      tool: run_sql
+      arguments: {sql: "select * from read_csv('dbt/seeds/products.csv')"}
+    expected:
+      refused: table functions are not allowed
