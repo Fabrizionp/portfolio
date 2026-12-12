@@ -175,7 +175,7 @@ Tool call:
 <details><summary>SQL compiled by MetricFlow</summary>
 
 ```sql
--- Join on MAX(snapshot_date) and [] grouping by None
+-- Join on MAX(snapshot_date) and ['channel', 'product'] grouping by None
 -- Select: ['__units_on_hand', 'product__category']
 -- Aggregate Inputs for Simple Metrics
 -- Compute Metrics via Expressions
@@ -186,9 +186,11 @@ SELECT
   , SUM(subq_5.__units_on_hand) AS units_on_hand
 FROM (
   -- Join Standard Outputs
-  -- Select: ['__units_on_hand', 'product__category', 'snapshot_date__day']
+  -- Select: ['__units_on_hand', 'product__category', 'snapshot_date__day', 'channel', 'product']
   SELECT
     DATE_TRUNC('day', fct_inventory_daily_src_10000.snapshot_date) AS snapshot_date__day
+    , fct_inventory_daily_src_10000.channel_key AS channel
+    , fct_inventory_daily_src_10000.product_key AS product
     , dim_product_src_10000.category AS product__category
     , fct_inventory_daily_src_10000.on_hand AS __units_on_hand
   FROM "reference_stack"."marts"."fct_inventory_daily" fct_inventory_daily_src_10000
@@ -199,18 +201,29 @@ FROM (
 ) subq_5
 INNER JOIN (
   -- Join Standard Outputs
-  -- Select: ['__units_on_hand', 'product__category', 'snapshot_date__day']
+  -- Select: ['__units_on_hand', 'product__category', 'snapshot_date__day', 'channel', 'product']
   -- Filter row on MAX(snapshot_date__day)
   SELECT
-    MAX(DATE_TRUNC('day', fct_inventory_daily_src_10000.snapshot_date)) AS snapshot_date__day__complete
+    fct_inventory_daily_src_10000.channel_key AS channel
+    , fct_inventory_daily_src_10000.product_key AS product
+    , MAX(DATE_TRUNC('day', fct_inventory_daily_src_10000.snapshot_date)) AS snapshot_date__day__complete
   FROM "reference_stack"."marts"."fct_inventory_daily" fct_inventory_daily_src_10000
   LEFT OUTER JOIN
     "reference_stack"."marts"."dim_product" dim_product_src_10000
   ON
     fct_inventory_daily_src_10000.product_key = dim_product_src_10000.product_key
+  GROUP BY
+    fct_inventory_daily_src_10000.channel_key
+    , fct_inventory_daily_src_10000.product_key
 ) subq_7
 ON
-  subq_5.snapshot_date__day = subq_7.snapshot_date__day__complete
+  (
+    subq_5.snapshot_date__day = subq_7.snapshot_date__day__complete
+  ) AND (
+    subq_5.channel = subq_7.channel
+  ) AND (
+    subq_5.product = subq_7.product
+  )
 GROUP BY
   subq_5.product__category
 ORDER BY product__category
