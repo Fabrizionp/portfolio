@@ -46,9 +46,9 @@ decisions with their data.
 | Data quality, testing and CI/CD | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (6 required checks), [CS-02](case-studies/02-producer-consumer-contract.md) (contracts, shadow builds), [reference stack](reference-stack/README.md) (CI from a fresh clone) |
 | Data governance: access, ownership, contracts, cost attribution | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (least privilege, cost owned per client), [CS-02](case-studies/02-producer-consumer-contract.md) (versioned contracts), [CS-05](case-studies/05-agentic-extraction-platform.md) (LGPD) |
 | BI and stakeholder-facing analytics | [CS-03](case-studies/03-inventory-intelligence-product.md), [CS-07](case-studies/07-self-service-bi-and-design-process.md) (Power BI, PL-300, 200+ users) |
-| AI on data: semantic layer, text-to-SQL, MCP, LLM extraction | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (MCP server over Gold), [CS-03](case-studies/03-inventory-intelligence-product.md) (text-to-SQL over a semantic view), [CS-04](case-studies/04-lakehouse-every-15-minutes.md) (text-to-SQL with golden queries), [CS-05](case-studies/05-agentic-extraction-platform.md), [reference stack](reference-stack/README.md#connect-an-ai-agent-over-mcp) (runnable: a read-only MCP server over the dbt Semantic Layer, with a 24-question evaluation set in CI) |
+| AI on data: semantic layer, text-to-SQL, MCP, LLM extraction | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (MCP server over Gold), [CS-03](case-studies/03-inventory-intelligence-product.md) (text-to-SQL over a semantic view), [CS-04](case-studies/04-lakehouse-every-15-minutes.md) (text-to-SQL with golden queries), [CS-05](case-studies/05-agentic-extraction-platform.md), [reference stack](reference-stack/README.md#connect-an-ai-agent-over-mcp) (runnable: a read-only MCP server over the dbt Semantic Layer, with a 27-question evaluation set in CI) |
 | AI-assisted engineering with judgment (Claude Code) | [CS-06](case-studies/06-agentic-delivery-at-scale.md), [Playbook](practices/agentic-delivery-playbook.md) |
-| Python | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (151 pytest tests), [CS-05](case-studies/05-agentic-extraction-platform.md), [reference stack](reference-stack/README.md) (84 pytest tests) |
+| Python | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (151 pytest tests), [CS-05](case-studies/05-agentic-extraction-platform.md), [reference stack](reference-stack/README.md) (152 pytest tests) |
 | Working with stakeholders | [CS-03](case-studies/03-inventory-intelligence-product.md) (acceptance with the planner), [Method](practices/requirements-and-design-thinking.md) |
 
 ---
@@ -99,9 +99,11 @@ written for this portfolio; the sources are in [`demos/`](demos/README.md).
 [`reference-stack/`](reference-stack/README.md) reproduces the patterns above on synthetic data, written from
 scratch for this portfolio: a dbt project on DuckDB with Bronze, Silver and Gold layers and a star schema next to
 Gold; late corrections and cancellations built into the data on purpose; enforced contracts and 78 data tests; a
-dbt Semantic Layer with 17 metrics; a read-only MCP server that lets an AI agent query those metrics, checked by a
-24-question evaluation set; SQL lint; and a CI job that builds and checks all of it from a fresh clone on every
-pull request. Clone, `pip install`, `dbt build`. The [roadmap](reference-stack/ROADMAP.md) lists what comes next.
+dbt Semantic Layer with 19 metrics; a read-only MCP server that lets an AI agent query those metrics, checked by a
+27-question evaluation set; SQL lint; and a CI job that builds and checks all of it from a fresh clone on every
+pull request. Clone, then follow [Try it in five minutes](reference-stack/README.md#try-it-in-five-minutes)
+(`pip install`, `dbt deps`, `dbt build`, `python -m pytest`). The [roadmap](reference-stack/ROADMAP.md) lists what
+comes next.
 
 ## Method
 
@@ -123,6 +125,8 @@ pull request. Clone, `pip install`, `dbt build`. The [roadmap](reference-stack/R
 Every change arrives by pull request with a Conventional Commits title, squash-merged, and the `checks` workflow
 runs the three checks a reader would run by hand: relative links resolve, every Mermaid diagram parses and renders
 in the real library, and the demo pages load without an error (`npm run check`). The `reference-stack` workflow
-builds the dbt project from a fresh clone, twice, and compares the committed samples with the build. Versions and
+builds the dbt project from a fresh clone in two loads and a rerun, compares the committed samples with the build,
+lints the SQL, validates the semantic layer against the warehouse, and runs pytest with the 27-question evaluation
+set of the MCP server. Versions and
 dates are in the [changelog](CHANGELOG.md). Code is MIT; written content and diagrams are
 [CC BY-NC-ND 4.0](LICENSE-CONTENT.md).

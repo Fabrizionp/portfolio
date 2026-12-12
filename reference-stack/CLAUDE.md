@@ -27,7 +27,8 @@ python -m pytest                                   # evaluation set, guards, MCP
 After changing the generator or a model, regenerate with `python data/generate.py`, `dbt build --profiles-dir .`
 and `python scripts/export_samples.py`; `dbt parse --profiles-dir .` is enough to check YAML. A change is done when
 every command above passes. On Windows set `PYTHONUTF8=1` before `mf` (its spinner needs UTF-8). If dbt reports two
-metrics with the same name right after a YAML edit, it is partial parsing: add `--no-partial-parse`.
+metrics with the same name right after a YAML edit, it is partial parsing: add `--no-partial-parse` (for sqlfluff,
+delete `dbt/target/sqlfluff/`).
 
 **What loads when.** `.claude/settings.json` (the allowlist of exactly these commands, the deny rules for
 `--add-package`, `--target` and `--library-path`, and the hook below) loads only when Claude Code is started in

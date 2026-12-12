@@ -32,23 +32,32 @@ Delivered:
   → `timeout 120 dbt build` in CI. **Met in wave 1**; with the marts, 11 to 12 s on a laptop (99 steps).
 - **AC-7** The README SHALL carry the architecture diagram and a table of which case-study pattern each directory
   reproduces. **Met in wave 1, extended in wave 2** (star schema diagram, MCP and evaluation sections).
-- **AC-8** WHEN a second `dbt build` runs on the same seeds, the Gold tables SHALL be identical. → CI builds twice
-  and compares the committed samples with the second build. **Met in wave 1.**
+- **AC-8** WHEN the loads arrive in two parts (a first build through October 31, a second with the rest), the
+  incremental result SHALL equal one full build, and a third build SHALL change nothing. → CI replays the loads
+  with `loaded_through` and compares the committed samples (written by one full build) after the second and the
+  third build. **Met in wave 1 for reruns; extended in wave 2 to late loads**, including a cancellation that arrives
+  three months after its lines.
 - **AC-9** The order-line fact SHALL reconcile to Gold to the cent for every day and channel. →
   `assert_marts_reconcile_to_gold` in `dbt build`; `tests/test_reconciliation.py` shows it fails when one line moves
   by one cent. **Met in wave 2.**
 - **AC-10** WHEN a metric, entity or dimension does not resolve against the build, the PR SHALL fail. →
   `mf validate-configs` in CI (semantic and warehouse validations; 0 errors). **Met in wave 2.**
-- **AC-11** The MCP server SHALL NOT write to the database, read a file or read an unpublished schema; IF a request
-  would, THEN it SHALL refuse and say what to do instead. → `tests/test_guard.py` (42 cases) and the four refusal
-  cases of the evaluation set. **Met in wave 2.**
+- **AC-11** The MCP server SHALL NOT write to the database, read a file, read an unpublished schema or catalog view,
+  or return a setting; IF a request would, THEN it SHALL refuse and say what to do instead. →
+  `tests/test_guard.py` (74 cases, including CTE-shadowed catalog views, `current_setting` and quoting tricks) and the
+  four refusal cases of the evaluation set. **Met in wave 2.**
+- **AC-19** WHEN an agent's query runs past the deadline, the server SHALL stop it; the rows of an answer SHALL NOT
+  exceed 1 MB of JSON, and every cut SHALL be flagged. → `tests/test_guard.py` kills `list_sum(range(2000000000))`
+  and a triple cross join at a 1 s deadline and caps 1,000 rows of 1 MB strings. **Met in wave 2.**
 - **AC-12** Every MCP answer SHALL carry its provenance: `as_of_date`, the dbt invocation, the metric definitions or
   the relations read, and for a metric query the compiled SQL. → asserted on every evaluation case;
   `samples/mcp_query_metric.md`. **Met in wave 2.**
 - **AC-13** WHEN the evaluation set runs, every case SHALL match its expected answer, computed by SQL that does not
-  read the marts (money within half a cent). → `tests/test_evals.py` in CI: 24 of 24. **Met in wave 2.**
+  read the marts (money within half a cent). → `tests/test_evals.py` in CI: 27 of 27, plus a parse of every expected
+  query that fails if it reads the marts. **Met in wave 2.**
 - **AC-14** IF Claude Code edits a seed CSV or a sample by hand, THEN the hook SHALL block the edit and name the
-  command that regenerates the file. → `tests/test_claude_hook.py` (12 cases). **Met in wave 2.**
+  command that regenerates the file; IF it cannot read the call or find a Python, THEN it SHALL block. →
+  `tests/test_claude_hook.py` (21 cases). **Met in wave 2.**
 - **AC-15** The SQL of models and tests SHALL pass sqlfluff with the dbt templater. → `sqlfluff lint` in CI.
   **Met in wave 2.**
 

@@ -10,20 +10,35 @@ version, a correction is a patch.
 - `reference-stack/`, wave 2 of Phase 2: a star schema next to Gold (`dim_date`, `dim_product`, `dim_channel`,
   `fct_order_lines`, `fct_orders`, `fct_inventory_daily`) with enforced contracts, key constraints, a relationships
   test on every foreign key and a reconciliation to Gold to the cent; the dbt Semantic Layer on those models
-  (MetricFlow, dbt's v2 YAML, 17 metrics, `dim_date` as the time spine).
+  (MetricFlow, dbt's v2 YAML, 19 metrics, `dim_date` as the time spine), including `returned_revenue` and
+  `net_revenue_after_returns`.
 - A read-only MCP server (`python -m mcp_server`, official `mcp` SDK): `list_metrics`, `describe_metric`,
   `query_metric` (compiled by MetricFlow), `list_tables` and a guarded `run_sql`, with provenance on every answer;
-  connection snippets for Claude Code and Claude Desktop.
-- `evals/questions.yml`: 24 business questions with the tool call and an expected answer computed by independent
-  SQL; pytest runs them with the guard, protocol, reconciliation and hook tests (84 tests).
-- `reference-stack/CLAUDE.md` and `.claude/settings.json` with a hook that blocks hand edits of generated files.
-- sqlfluff with the dbt templater (`dbt/.sqlfluff`); `samples/mcp_query_metric.md`.
+  each query runs in a child process killed at a 10 s deadline, with the answer capped at 1 MB; connection
+  snippets for Claude Code and Claude Desktop.
+- `evals/questions.yml`: 27 business questions with the tool call and an expected answer computed by SQL that
+  never reads the marts (three recomputed from Bronze); pytest runs them with the guard, protocol, reconciliation,
+  hook and catalog tests (152 tests).
+- `reference-stack/CLAUDE.md` and `.claude/settings.json`: an allowlist of exact commands, deny rules, and a hook
+  that blocks hand edits of generated files and fails closed.
+- sqlfluff with the dbt templater (`dbt/.sqlfluff`); `samples/mcp_query_metric.md`; `constraints.txt` with every
+  transitive package pinned.
 
 ### Changed
-- The `reference-stack` workflow also runs sqlfluff, `mf validate-configs` and pytest.
-- Models and tests reformatted to the lint rules; the Gold output is unchanged (the samples check passes).
-- Reference-stack README and roadmap: wave 2 delivered (AC-9 to AC-15 met); next waves are warehouses (Snowflake,
-  BigQuery), orchestration (Dagster, Airflow with Cosmos) and a BI layer over the semantic layer.
+- The `reference-stack` workflow replays the loads in two builds (through October 31, then the rest), checks the
+  samples after the second and a third build, and also runs sqlfluff, `mf validate-configs`, `dbt docs generate`
+  and pytest. The `pages` workflow scopes its write permissions to the deploy job.
+- Models and tests reformatted to the lint rules; every published column described.
+- Reference-stack README and roadmap: wave 2 delivered (AC-9 to AC-15 and AC-19 met); next waves are warehouses
+  (Snowflake, BigQuery), orchestration (Dagster, Airflow with Cosmos) and a BI layer over the semantic layer.
+
+### Fixed (from an independent review before release)
+- `run_sql`: a CTE name used outside its scope no longer reaches DuckDB's catalog views; `current_setting` and
+  similar functions are refused; a quoting trick can no longer hide a table from the guard.
+- The query timeout and the row cap now bound time and size for real.
+- A cancellation that arrives after its lines' lookback window now removes them in an incremental build.
+- `tools/check-mermaid.mjs` finds diagrams in CRLF checkouts.
+
 ## [1.4.0] · 2026-12-12
 
 ### Added
