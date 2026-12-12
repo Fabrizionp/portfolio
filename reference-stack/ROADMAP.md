@@ -29,7 +29,7 @@ today.
 Delivered:
 
 - **AC-1** The project SHALL build from a fresh clone with `pip install` and `dbt build` in under two minutes.
-  → `timeout 120 dbt build` in CI. **Met in wave 1**; with the marts, 11 to 12 s on a laptop (99 steps).
+  → `timeout 120 dbt build` in CI. **Met in wave 1**; with the marts, 10 to 12 s on a laptop (99 steps).
 - **AC-7** The README SHALL carry the architecture diagram and a table of which case-study pattern each directory
   reproduces. **Met in wave 1, extended in wave 2** (star schema diagram, MCP and evaluation sections).
 - **AC-8** WHEN the loads arrive in two parts (a first build through October 31, a second with the rest), the
