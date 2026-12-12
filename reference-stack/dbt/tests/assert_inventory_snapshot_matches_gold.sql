@@ -12,6 +12,7 @@ with snapshot as (
 select s.channel_code, s.sku, s.on_hand, g.on_hand as gold_on_hand, s.on_order, g.on_order as gold_on_order
 from snapshot as s
 left join {{ ref('gld_inventory_needs') }} as g on g.channel_code = s.channel_code and g.sku = s.sku
-where g.sku is null
-   or g.on_hand <> s.on_hand
-   or g.on_order <> s.on_order
+where
+    g.sku is null
+    or g.on_hand <> s.on_hand
+    or g.on_order <> s.on_order

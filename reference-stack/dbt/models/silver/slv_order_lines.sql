@@ -21,9 +21,9 @@ with lines as (
         loaded_at
     from {{ ref('brz_order_lines') }}
     {% if is_incremental() %}
-    where loaded_at > (
-        select coalesce(max(loaded_at), '1900-01-01'::timestamp) from {{ this }}
-    ) - interval {{ var('lookback_days') }} day
+        where loaded_at > (
+            select coalesce(max(t.loaded_at), '1900-01-01'::timestamp) from {{ this }} as t
+        ) - interval {{ var('lookback_days') }} day
     {% endif %}
     qualify row_number() over (partition by order_id, line_no order by loaded_at desc) = 1
 
@@ -43,8 +43,8 @@ select
     l.quantity,
     l.unit_price,
     l.discount,
-    round(l.quantity * l.unit_price - l.discount, 2)                          as net_revenue,
-    round(l.quantity * p.unit_cost, 2)                                        as cogs,
+    round(l.quantity * l.unit_price - l.discount, 2)                            as net_revenue,
+    round(l.quantity * p.unit_cost, 2)                                          as cogs,
     round(l.quantity * l.unit_price - l.discount - l.quantity * p.unit_cost, 2) as gross_profit,
     l.loaded_at
 from lines as l

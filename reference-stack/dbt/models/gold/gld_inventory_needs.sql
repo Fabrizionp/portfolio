@@ -22,19 +22,19 @@ base as (
     select
         as_of.as_of_date,
         c.channel_code,
-        c.kind                                              as channel_kind,
+        c.kind                                             as channel_kind,
         c.supplied_from,
         p.sku,
         p.product_name,
         p.category,
         p.case_size,
-        coalesce(s.on_hand, 0)                              as on_hand,
-        coalesce(s.on_order, 0)                             as on_order,
-        coalesce(v.units_window, 0)                         as units_window,
-        coalesce(v.units_per_day, 0)                        as units_per_day,
+        coalesce(s.on_hand, 0)                             as on_hand,
+        coalesce(s.on_order, 0)                            as on_order,
+        coalesce(v.units_window, 0)                        as units_window,
+        coalesce(v.units_per_day, 0)                       as units_per_day,
         c.lead_time_days,
         c.purchase_frequency_days,
-        ceil(coalesce(v.units_per_day, 0) * c.safety_days)  as safety_stock
+        ceil(coalesce(v.units_per_day, 0) * c.safety_days) as safety_stock
     from {{ ref('brz_channels') }} as c
     cross join as_of
     cross join {{ ref('brz_products') }} as p
@@ -49,30 +49,34 @@ scored as (
         *,
         {{ stock_status('on_hand', 'safety_stock', 'units_per_day', 'lead_time_days') }} as status,
         {{ reorder_quantity('on_hand', 'on_order', 'units_per_day', 'lead_time_days',
-                            'purchase_frequency_days', 'safety_stock', 'case_size') }}    as recommended_qty
+                            'purchase_frequency_days', 'safety_stock', 'case_size') }}   as recommended_qty,
+        case when units_per_day > 0 then round(on_hand / units_per_day, 1) end           as days_of_cover,
+        case
+            when units_per_day = 0 then 'no demand in the last {{ var("velocity_window_days") }} days'
+        end                                                                              as days_of_cover_note
     from base
 
 )
 
 select
-    as_of_date::date                                                        as as_of_date,
-    channel_code::varchar                                                   as channel_code,
-    channel_kind::varchar                                                   as channel_kind,
-    supplied_from::varchar                                                  as supplied_from,
-    sku::varchar                                                            as sku,
-    product_name::varchar                                                   as product_name,
-    category::varchar                                                       as category,
-    on_hand::integer                                                        as on_hand,
-    on_order::integer                                                       as on_order,
-    units_window::integer                                                   as units_window,
-    round(units_per_day, 2)::decimal(10, 2)                                 as units_per_day,
-    safety_stock::integer                                                   as safety_stock,
-    lead_time_days::integer                                                 as lead_time_days,
-    purchase_frequency_days::integer                                        as purchase_frequency_days,
-    (case when units_per_day > 0 then round(on_hand / units_per_day, 1) end)::decimal(10, 1) as days_of_cover,
-    (case when units_per_day = 0 then 'no demand in the last {{ var("velocity_window_days") }} days' end)::varchar as days_of_cover_note,
-    status::varchar                                                         as status,
-    recommended_qty::integer                                                as recommended_qty,
-    (recommended_qty / case_size)::integer                                  as recommended_cases,
-    case_size::integer                                                      as case_size
+    as_of_date::date                        as as_of_date,
+    channel_code::varchar                   as channel_code,
+    channel_kind::varchar                   as channel_kind,
+    supplied_from::varchar                  as supplied_from,
+    sku::varchar                            as sku,
+    product_name::varchar                   as product_name,
+    category::varchar                       as category,
+    on_hand::integer                        as on_hand,
+    on_order::integer                       as on_order,
+    units_window::integer                   as units_window,
+    round(units_per_day, 2)::decimal(10, 2) as units_per_day,
+    safety_stock::integer                   as safety_stock,
+    lead_time_days::integer                 as lead_time_days,
+    purchase_frequency_days::integer        as purchase_frequency_days,
+    days_of_cover::decimal(10, 1)           as days_of_cover,
+    days_of_cover_note::varchar             as days_of_cover_note,
+    status::varchar                         as status,
+    recommended_qty::integer                as recommended_qty,
+    (recommended_qty / case_size)::integer  as recommended_cases,
+    case_size::integer                      as case_size
 from scored

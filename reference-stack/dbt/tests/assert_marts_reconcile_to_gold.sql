@@ -33,10 +33,11 @@ select
     g.orders                                 as gold_orders
 from marts as m
 full outer join gold as g on g.order_date = m.order_date and g.channel_code = m.channel_code
-where m.order_date is null
-   or g.order_date is null
-   or m.orders <> g.orders
-   or m.units <> g.units
-   or abs(m.net_revenue - g.net_revenue) > 0.005
-   or abs(m.cogs - g.cogs) > 0.005
-   or abs(m.gross_profit - g.gross_profit) > 0.005
+where
+    m.order_date is null
+    or g.order_date is null
+    or m.orders <> g.orders
+    or m.units <> g.units
+    or abs(m.net_revenue - g.net_revenue) > 0.005
+    or abs(m.cogs - g.cogs) > 0.005
+    or abs(m.gross_profit - g.gross_profit) > 0.005

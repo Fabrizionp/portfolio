@@ -15,8 +15,9 @@ select
     l.net_revenue                    as line_net_revenue
 from {{ ref('fct_orders') }} as o
 full outer join lines as l on l.order_id = o.order_id
-where o.order_id is null
-   or (o.is_cancelled and l.order_id is not null)
-   or (not o.is_cancelled and l.order_id is null)
-   or o.units <> coalesce(l.units, 0)
-   or abs(o.net_revenue - coalesce(l.net_revenue, 0)) > 0.005
+where
+    o.order_id is null
+    or (o.is_cancelled and l.order_id is not null)
+    or (not o.is_cancelled and l.order_id is null)
+    or o.units <> coalesce(l.units, 0)
+    or abs(o.net_revenue - coalesce(l.net_revenue, 0)) > 0.005
