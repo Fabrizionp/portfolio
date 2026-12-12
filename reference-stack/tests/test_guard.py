@@ -2,6 +2,9 @@
 the timeout. Each refusal must say what to do instead."""
 from __future__ import annotations
 
+import json
+import time
+
 import duckdb
 import pytest
 
@@ -13,6 +16,10 @@ ALLOWED = [
     "select sku from marts.dim_product union all select sku from gold.gld_inventory_needs",
     "select * from reference_stack.marts.dim_channel",
     "from marts.dim_date select date_day limit 3",
+    "select * from (with c as (select 1 as x from marts.dim_date) select * from c) as t",
+    "with recursive r(n) as (select 1 union all select n + 1 from r where n < 3) select * from r",
+    "with a as (select sku from marts.dim_product), b as (select * from a) select count(*) from b",
+    "select count(*) from MARTS.dim_date",
 ]
 
 REFUSED = {
@@ -21,7 +28,7 @@ REFUSED = {
     "drop table gold.gld_inventory_needs": "only SELECT",
     "create table marts.x as select 1": "only SELECT",
     "insert into marts.dim_channel select * from marts.dim_channel": "only SELECT",
-    "select * into marts.copy from marts.dim_channel": "only SELECT",
+    "select * into marts.copy from marts.dim_channel": "does not parse",
     "attach 'other.duckdb'": "only SELECT",
     "pragma database_list": "only SELECT",
     "set threads = 8": "only SELECT",
@@ -30,7 +37,39 @@ REFUSED = {
     "select * from silver.slv_order_lines": "not published",
     "select * from information_schema.tables": "not published",
     "select * from other_db.marts.dim_channel": "only the reference_stack database",
-    "select * from fct_orders": "qualify `fct_orders`",
+    "select * from fct_orders": "neither a published table nor a CTE",
+    # a CTE name used outside the scope where the CTE is visible resolves to DuckDB's catalog views
+    "with a as (select schema_name, table_name, estimated_size from duckdb_tables), duckdb_tables as (select 1) "
+    "select * from a": "`duckdb_tables` is neither",
+    "select database_name, path from duckdb_databases where exists "
+    "(with duckdb_databases as (select 1) select 1 from duckdb_databases)": "`duckdb_databases` is neither",
+    "select schema_name, view_name, sql from duckdb_views where exists "
+    "(with duckdb_views as (select 1) select 1 from duckdb_views)": "`duckdb_views` is neither",
+    "select table_name, column_name from duckdb_columns where exists "
+    "(with duckdb_columns as (select 1) select 1 from duckdb_columns)": "`duckdb_columns` is neither",
+    "select name, setting from pg_settings where exists "
+    "(with pg_settings as (select 1) select 1 from pg_settings)": "`pg_settings` is neither",
+    "select type, name from sqlite_master where exists "
+    "(with sqlite_master as (select 1) select 1 from sqlite_master)": "`sqlite_master` is neither",
+    "select * from slv_orders where exists (with slv_orders as (select 1) select 1 from slv_orders)":
+        "`slv_orders` is neither",
+    # functions that expose settings (local paths), variables, secrets or the catalog
+    "select current_setting('temp_directory') as t": "function `current_setting`",
+    "select current_schemas(true) as s": "function `current_schemas`",
+    "select getvariable('x') as v": "function `getvariable`",
+    "select which_secret('s3://bucket/key', 's3') as s": "function `which_secret`",
+    "select count(*) from marts.dim_date where current_setting('home_directory') is not null":
+        "function `current_setting`",
+    # a string the DuckDB tokenizer ends earlier than sqlglot's must not hide a table
+    "select 'a\\' as x, (select count(*) from silver.slv_orders) as n --'": "not published",
+    "select $$ $$ as x, (select count(*) from silver.slv_orders) as n": "not published",
+    "select * from 'dbt/seeds/products.csv'": "neither a published table nor a CTE",
+    "select * from system.main.duckdb_settings": "only the reference_stack database",
+    "summarize marts.dim_date": "only SELECT",
+    "describe marts.dim_date": "only SELECT",
+    "show tables": "only SELECT",
+    "explain select * from marts.dim_date": "only SELECT",
+    "select * from query_table('silver.slv_orders')": "table functions",
     "select * from read_csv('dbt/seeds/orders.csv')": "table functions",
     "select * from read_parquet('x.parquet')": "table functions",
     "select * from glob('*')": "table functions",
@@ -70,16 +109,35 @@ def test_rows_are_capped_and_truncation_is_reported() -> None:
     answer = tools.run_sql("select order_id from marts.fct_orders order by order_id", max_rows=5)
     assert answer["row_count"] == 5 and answer["truncated"] is True
     assert answer["rows"][0] == {"order_id": "O100001"}
-    with pytest.raises(warehouse.RefusedError, match="max_rows"):
-        tools.run_sql("select 1 as one from marts.dim_channel", max_rows=5000)
+    for bad in (5000, 0, True):
+        with pytest.raises(warehouse.RefusedError, match="max_rows"):
+            tools.run_sql("select 1 as one from marts.dim_channel", max_rows=bad)
 
 
-def test_a_runaway_query_is_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(warehouse, "TIMEOUT_SECONDS", 0.5)
-    sql = ("select count(*) from marts.fct_order_lines as a, marts.fct_order_lines as b, "
-           "marts.fct_order_lines as c where a.order_id || b.order_id || c.order_id = 'no such order'")
+def test_the_response_is_capped_in_bytes_and_long_strings_are_cut(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REFERENCE_STACK_MAX_RESPONSE_BYTES", "50000")
+    answer = tools.run_sql("select repeat('x', 1000000) as s from marts.fct_order_lines", max_rows=1000)
+    assert answer["truncated"] is True and answer["strings_truncated"] is True
+    assert len(answer["rows"][0]["s"]) == warehouse.MAX_CELL_ITEMS
+    assert len(json.dumps(answer["rows"])) <= 50000
+    assert answer["limits"]["max_response_bytes"] == 50000
+
+
+def test_a_runaway_query_is_killed_at_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REFERENCE_STACK_QUERY_TIMEOUT", "1")
+    for sql in ("select list_sum(range(2000000000)) as s",
+                "select count(*) as n from marts.fct_order_lines as a, marts.fct_order_lines as b, "
+                "marts.fct_order_lines as c"):
+        started = time.monotonic()
+        with pytest.raises(warehouse.RefusedError, match="longer than 1 s"):
+            tools.run_sql(sql)
+        assert time.monotonic() - started < 5
+
+
+def test_query_metric_has_the_same_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REFERENCE_STACK_QUERY_TIMEOUT", "0.01")
     with pytest.raises(warehouse.RefusedError, match="longer than"):
-        tools.run_sql(sql)
+        tools.query_metric(["net_revenue"], group_by=["metric_time__day", "product__sku"])
 
 
 @pytest.mark.parametrize("arguments,reason", [
@@ -91,6 +149,10 @@ def test_a_runaway_query_is_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
     ({"metrics": ["net_revenue"], "start_date": "2026-10-31", "end_date": "2026-10-01"}, "after end_date"),
     ({"metrics": ["net_revenue"], "order_by": ["-units"]}, "order_by"),
     ({"metrics": ["net_revenue"], "limit": 0}, "limit"),
+    ({"metrics": ["net_revenue"], "limit": True}, "limit"),
+    ({"metrics": ["net_revenue"], "filters": {"channel__channel_code": float("nan")}}, "finite"),
+    ({"metrics": ["net_revenue"], "filters": {"channel__channel_code": float("inf")}}, "finite"),
+    ({"metrics": ["net_revenue"], "filters": {"channel__channel_code": ["x"] * 101}}, "1 to 100 values"),
 ])
 def test_query_metric_refuses_bad_arguments(arguments: dict, reason: str) -> None:
     with pytest.raises(warehouse.RefusedError, match=reason):

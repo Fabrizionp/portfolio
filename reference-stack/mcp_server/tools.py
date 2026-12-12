@@ -49,6 +49,8 @@ def query_metric(
     - filters: equality on dimensions, e.g. {"channel__channel_code": "FBA"} or {"product__category": ["Recovery"]}.
     - order_by: metric or group-by names, prefix "-" for descending; defaults to the group-bys.
     Stock metrics (units_on_hand, units_on_order) are not additive over time: over a range they return the last day.
+    The compiled SQL runs under the same limits as run_sql: killed after 10 seconds, at most `limit` rows (default
+    500, at most 1000) and 1 MB of JSON rows; `truncated` says when rows were cut.
     """
     result = _semantic.query(
         metrics=metrics,
@@ -79,9 +81,12 @@ def list_tables() -> dict[str, Any]:
 def run_sql(sql: str, max_rows: int = warehouse.DEFAULT_ROW_CAP) -> dict[str, Any]:
     """Run one read-only SELECT on the published tables, for questions no metric answers (a list of SKUs, a lookup).
 
-    Prefer query_metric for any number that has a metric. Rules: a single SELECT (WITH and UNION are fine), tables
-    schema-qualified as marts.<table> or gold.<table>, no table functions, at most max_rows rows (default 200, at
-    most 1000), stopped after 10 seconds. The database is opened read-only with file access disabled.
+    Prefer query_metric for any number that has a metric. Rules: a single SELECT (WITH, UNION and subqueries are
+    fine); tables schema-qualified as marts.<table> or gold.<table>, or a CTE visible where it is used; no table
+    functions, no SHOW/DESCRIBE/SUMMARIZE, no functions that read settings, variables, secrets or the catalog.
+    The query runs in a separate process that is killed after 10 seconds; the answer stops at max_rows (default
+    200, at most 1000) or at 1 MB of JSON rows, whichever comes first (`truncated`), and strings or lists longer
+    than 2,000 items are cut (`strings_truncated`). The database is opened read-only with file access disabled.
     """
     result = warehouse.run_select(sql, max_rows=max_rows)
     provenance = {**warehouse.build_info(), "relations": result.pop("relations")}

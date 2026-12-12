@@ -10,6 +10,7 @@ import datetime as dt
 import difflib
 import json
 import logging
+import math
 import re
 from importlib.metadata import version
 from typing import Any, Optional, Sequence
@@ -36,6 +37,7 @@ MAX_METRICS = 6
 MAX_GROUP_BY = 4
 DEFAULT_LIMIT = 500
 MAX_LIMIT = 1000
+MAX_FILTER_VALUES = 100
 _NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 _DIMENSION = re.compile(r"^[a-z][a-z0-9_]*__[a-z][a-z0-9_]*$")
 
@@ -53,12 +55,9 @@ class ReadOnlyDuckDbClient:
 
     def query(self, stmt: str, sql_bind_parameter_set: SqlBindParameterSet = SqlBindParameterSet()
               ) -> MetricFlowDataTable:
-        con = warehouse.connect()
-        try:
-            cursor = con.execute(stmt)
-            return MetricFlowDataTable.create_from_rows([d[0] for d in cursor.description], cursor.fetchall())
-        finally:
-            con.close()
+        # The server only asks MetricFlow to compile (explain); it runs the SQL itself through warehouse.execute,
+        # so the deadline and the size cap apply. Nothing in MetricFlow should need to run a query here.
+        raise RefusedError("MetricFlow compiles only; the server runs the compiled SQL in its sandbox")
 
     def execute(self, stmt: str, sql_bind_parameter_set: SqlBindParameterSet = SqlBindParameterSet()) -> None:
         raise RefusedError("the semantic layer is read-only")
@@ -211,7 +210,7 @@ class SemanticLayer:
             raise RefusedError(f"ask for 1 to {MAX_METRICS} metrics")
         if len(group_by) > MAX_GROUP_BY:
             raise RefusedError(f"group by at most {MAX_GROUP_BY} dimensions")
-        if not 1 <= limit <= MAX_LIMIT:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_LIMIT:
             raise RefusedError(f"limit must be between 1 and {MAX_LIMIT}")
         for name in metrics:
             self._metric(name)
@@ -244,12 +243,14 @@ class SemanticLayer:
         outside = [r for r in relations if r.split(".")[0] not in warehouse.ALLOWED_SCHEMAS]
         if outside:
             raise RefusedError(f"the compiled query reads unpublished relations: {', '.join(outside)}")
-        columns, rows, truncated = warehouse.execute(sql, limit)
+        answer = warehouse.execute(sql, limit)
         return {
-            "columns": columns,
-            "rows": rows,
-            "row_count": len(rows),
-            "truncated": truncated,
+            "columns": answer["columns"],
+            "rows": answer["rows"],
+            "row_count": len(answer["rows"]),
+            "truncated": answer["truncated"],
+            "strings_truncated": answer["strings_truncated"],
+            "limits": answer["limits"],
             "metrics": [{"name": n, "definition": self.definition(n)} for n in metrics],
             "relations": relations,
             "sql": sql,
@@ -270,6 +271,8 @@ def _literal(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, (int, float)):
+        if isinstance(value, float) and not math.isfinite(value):
+            raise RefusedError(f"filter values must be finite numbers; got {value!r}")
         return repr(value)
     if isinstance(value, str):
         if "{" in value or "}" in value:
@@ -286,8 +289,8 @@ def _where(filters: Optional[dict[str, Any]]) -> list[str]:
             raise RefusedError(f"filter `{name}` is not a dimension name; describe_metric lists them")
         dimension = "{{ Dimension('" + name + "') }}"
         if isinstance(value, list):
-            if not value:
-                raise RefusedError(f"filter `{name}` has an empty list")
+            if not 1 <= len(value) <= MAX_FILTER_VALUES:
+                raise RefusedError(f"filter `{name}` takes 1 to {MAX_FILTER_VALUES} values")
             clauses.append(f"{dimension} in ({', '.join(_literal(v) for v in value)})")
         else:
             clauses.append(f"{dimension} = {_literal(value)}")
