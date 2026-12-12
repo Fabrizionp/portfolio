@@ -1,0 +1,513 @@
+version: 2
+
+# The dimensional layer next to Gold: conformed dimensions, a transaction fact at the order-line grain, an order
+# fact and a daily inventory snapshot. Contracts are enforced (marts are what the semantic layer, the MCP server
+# and any BI tool read), keys are declared as constraints, and each foreign key has a relationships test.
+# The semantic layer (MetricFlow, dbt's v2 YAML) is declared on the same models: `semantic_model: true`, entities
+# and dimensions on the columns, simple metrics under each model. Metrics that span models live in _metrics.yml.
+
+models:
+  - name: dim_date
+    description: One row per calendar day of every year the orders touch. Also the time spine of the semantic layer.
+    semantic_model: true
+    time_spine:
+      standard_granularity_column: date_day
+    columns:
+      - name: date_key
+        description: The day as the integer yyyymmdd; the key the facts carry.
+        data_type: integer
+        constraints:
+          - type: primary_key
+        data_tests: [unique, not_null]
+        entity:
+          type: primary
+          name: calendar_day
+      - name: date_day
+        description: The calendar day.
+        data_type: date
+        granularity: day
+        constraints:
+          - type: not_null
+      - name: week_start_date
+        description: The Monday that starts the ISO week.
+        data_type: date
+      - name: month_start_date
+        description: The first day of the month.
+        data_type: date
+      - name: calendar_year
+        data_type: integer
+      - name: calendar_quarter
+        data_type: integer
+      - name: month_of_year
+        data_type: integer
+      - name: month_name
+        description: January to December.
+        data_type: varchar
+        dimension: categorical
+      - name: day_of_week
+        description: ISO day of the week, 1 (Monday) to 7 (Sunday).
+        data_type: integer
+        dimension: categorical
+      - name: day_name
+        description: Monday to Sunday.
+        data_type: varchar
+        dimension: categorical
+      - name: is_weekend
+        description: Saturday or Sunday.
+        data_type: boolean
+        dimension: categorical
+
+  - name: dim_product
+    description: One row per SKU, type 1 (current name, cost and list price).
+    semantic_model: true
+    columns:
+      - name: product_key
+        description: Surrogate key (hash of the SKU); the key the facts carry.
+        data_type: varchar
+        constraints:
+          - type: primary_key
+        data_tests: [unique, not_null]
+        entity:
+          type: primary
+          name: product
+      - name: sku
+        description: The SKU, the natural key.
+        data_type: varchar
+        constraints:
+          - type: not_null
+        data_tests: [unique]
+        dimension: categorical
+      - name: product_name
+        description: Product name with its size, e.g. "Knee Wrap M".
+        data_type: varchar
+        dimension: categorical
+      - name: product_line
+        description: Product name without the size, e.g. "Knee Wrap".
+        data_type: varchar
+        dimension: categorical
+      - name: category
+        description: Cold therapy, Compression or Recovery.
+        data_type: varchar
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [Cold therapy, Compression, Recovery]
+        dimension: categorical
+      - name: size
+        description: S, M, L, or STD for one-size products.
+        data_type: varchar
+        dimension: categorical
+      - name: unit_cost
+        description: Current unit cost.
+        data_type: decimal(10,2)
+      - name: list_price
+        description: Current list price.
+        data_type: decimal(10,2)
+      - name: case_size
+        description: Units per case.
+        data_type: integer
+
+  - name: dim_channel
+    description: One row per sales or stocking channel, with its replenishment parameters.
+    semantic_model: true
+    columns:
+      - name: channel_key
+        description: Surrogate key (hash of the channel code); the key the facts carry.
+        data_type: varchar
+        constraints:
+          - type: primary_key
+        data_tests: [unique, not_null]
+        entity:
+          type: primary
+          name: channel
+      - name: channel_code
+        description: AWD, FBA, SHOPIFY, TARGET or WALMART.
+        data_type: varchar
+        constraints:
+          - type: not_null
+        data_tests: [unique]
+        dimension: categorical
+      - name: channel_name
+        data_type: varchar
+        dimension: categorical
+      - name: channel_kind
+        description: buy (receives purchase orders) or transfer (supplied from a stocking channel).
+        data_type: varchar
+        dimension: categorical
+      - name: supplied_from
+        description: The stocking channel a transfer channel is supplied from; null for buying channels.
+        data_type: varchar
+        dimension: categorical
+      - name: is_sales_channel
+        description: False for AWD, which stocks FBA and sells nothing itself.
+        data_type: boolean
+        dimension: categorical
+      - name: lead_time_days
+        data_type: integer
+      - name: purchase_frequency_days
+        data_type: integer
+      - name: safety_days
+        data_type: integer
+
+  - name: fct_order_lines
+    description: >
+      Transaction fact, one row per sold order line (latest version; cancelled orders are not sales). Additive
+      measures: quantity, gross revenue, discount, net revenue, cost and gross profit.
+    semantic_model: true
+    agg_time_dimension: order_date
+    data_tests:
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "net_revenue = gross_revenue - discount"
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "gross_profit = net_revenue - cogs"
+    columns:
+      - name: order_line_key
+        description: Order id and line number, e.g. O100001-1.
+        data_type: varchar
+        constraints:
+          - type: primary_key
+        data_tests: [unique, not_null]
+        entity:
+          type: primary
+          name: order_line
+      - name: order_id
+        description: The order the line belongs to (a degenerate dimension, and the key to fct_orders).
+        data_type: varchar
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('fct_orders')
+                field: order_id
+        entity:
+          type: foreign
+          name: order
+      - name: line_no
+        data_type: integer
+      - name: date_key
+        description: The order day, key to dim_date.
+        data_type: integer
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+        entity:
+          type: foreign
+          name: calendar_day
+      - name: order_date
+        description: The order day; the time the metrics of this fact aggregate on.
+        data_type: date
+        granularity: day
+        dimension:
+          type: time
+        constraints:
+          - type: not_null
+      - name: channel_key
+        data_type: varchar
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_channel')
+                field: channel_key
+        entity:
+          type: foreign
+          name: channel
+      - name: product_key
+        data_type: varchar
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_product')
+                field: product_key
+        entity:
+          type: foreign
+          name: product
+      - name: customer_id
+        data_type: varchar
+      - name: order_status
+        description: fulfilled or returned (cancelled orders never reach this table).
+        data_type: varchar
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [fulfilled, returned]
+        dimension: categorical
+      - name: quantity
+        data_type: integer
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+                inclusive: true
+      - name: unit_price
+        data_type: decimal(10,2)
+      - name: gross_revenue
+        description: Quantity times unit price, before the discount.
+        data_type: decimal(18,2)
+      - name: discount
+        data_type: decimal(18,2)
+      - name: net_revenue
+        description: Gross revenue minus the discount.
+        data_type: decimal(18,2)
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                inclusive: true
+      - name: cogs
+        description: Quantity times the current unit cost.
+        data_type: decimal(18,2)
+      - name: gross_profit
+        description: Net revenue minus cost.
+        data_type: decimal(18,2)
+    metrics:
+      - name: net_revenue
+        label: Net revenue
+        description: Revenue after discounts, from sold lines (cancelled orders excluded).
+        type: simple
+        agg: sum
+        expr: net_revenue
+      - name: gross_revenue
+        label: Gross revenue
+        description: Quantity times unit price, before discounts.
+        type: simple
+        agg: sum
+        expr: gross_revenue
+      - name: discounts
+        label: Discounts
+        description: Discount given on sold lines.
+        type: simple
+        agg: sum
+        expr: discount
+      - name: cogs
+        label: Cost of goods sold
+        description: Quantity times the current unit cost.
+        type: simple
+        agg: sum
+        expr: cogs
+      - name: gross_profit
+        label: Gross profit
+        description: Net revenue minus cost of goods sold.
+        type: simple
+        agg: sum
+        expr: gross_profit
+      - name: units
+        label: Units sold
+        description: Units on sold lines.
+        type: simple
+        agg: sum
+        expr: quantity
+      - name: customers
+        label: Customers
+        description: Distinct customers with at least one sold line. Not additive across days or channels.
+        type: simple
+        agg: count_distinct
+        expr: customer_id
+      - name: gross_margin_pct
+        label: Gross margin %
+        description: Gross profit as a percentage of net revenue.
+        type: derived
+        expr: gross_profit * 100.0 / nullif(net_revenue, 0)
+        input_metrics:
+          - name: gross_profit
+          - name: net_revenue
+      - name: net_revenue_trailing_7d
+        label: Net revenue, trailing 7 days
+        description: Net revenue of the seven days ending on each day (needs metric_time in the group-by).
+        type: cumulative
+        input_metric: net_revenue
+        window: 7 days
+
+  - name: fct_orders
+    description: >
+      Order fact, one row per order in every status (latest version). The grain for counting orders and
+      cancellations; units and revenue are the sum of the order's sold lines (0 for a cancelled order).
+    semantic_model: true
+    agg_time_dimension: order_date
+    columns:
+      - name: order_id
+        data_type: varchar
+        constraints:
+          - type: primary_key
+        data_tests: [unique, not_null]
+        entity:
+          type: primary
+          name: order
+      - name: date_key
+        data_type: integer
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+        entity:
+          type: foreign
+          name: calendar_day
+      - name: order_date
+        data_type: date
+        granularity: day
+        dimension:
+          type: time
+        constraints:
+          - type: not_null
+      - name: channel_key
+        data_type: varchar
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_channel')
+                field: channel_key
+        entity:
+          type: foreign
+          name: channel
+      - name: customer_id
+        data_type: varchar
+      - name: order_status
+        description: fulfilled, returned or cancelled.
+        data_type: varchar
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [fulfilled, cancelled, returned]
+        dimension: categorical
+      - name: is_cancelled
+        data_type: boolean
+        dimension: categorical
+      - name: line_count
+        data_type: integer
+      - name: units
+        data_type: integer
+      - name: net_revenue
+        data_type: decimal(18,2)
+      - name: cogs
+        data_type: decimal(18,2)
+      - name: gross_profit
+        data_type: decimal(18,2)
+    metrics:
+      - name: orders
+        label: Orders
+        description: Orders that became sales (every status except cancelled).
+        type: simple
+        agg: sum
+        expr: case when is_cancelled then 0 else 1 end
+      - name: orders_placed
+        label: Orders placed
+        description: Every order, including the ones cancelled later.
+        type: simple
+        agg: count
+        expr: order_id
+      - name: cancelled_orders
+        label: Cancelled orders
+        description: Orders whose latest version is cancelled.
+        type: simple
+        agg: sum
+        expr: case when is_cancelled then 1 else 0 end
+      - name: cancellation_rate_pct
+        label: Cancellation rate %
+        description: Cancelled orders as a percentage of orders placed.
+        type: derived
+        expr: cancelled_orders * 100.0 / nullif(orders_placed, 0)
+        input_metrics:
+          - name: cancelled_orders
+          - name: orders_placed
+
+  - name: fct_inventory_daily
+    description: >
+      Periodic snapshot fact, one row per day, channel and SKU. on_hand and on_order are semi-additive: they add
+      across channels and products, never across days.
+    semantic_model: true
+    primary_entity: inventory_snapshot
+    agg_time_dimension: snapshot_date
+    constraints:
+      - type: primary_key
+        columns: [date_key, channel_key, product_key]
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [date_key, channel_key, product_key]
+    columns:
+      - name: date_key
+        data_type: integer
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+        entity:
+          type: foreign
+          name: calendar_day
+      - name: snapshot_date
+        data_type: date
+        granularity: day
+        dimension:
+          type: time
+        constraints:
+          - type: not_null
+      - name: channel_key
+        data_type: varchar
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_channel')
+                field: channel_key
+        entity:
+          type: foreign
+          name: channel
+      - name: product_key
+        data_type: varchar
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_product')
+                field: product_key
+        entity:
+          type: foreign
+          name: product
+      - name: on_hand
+        data_type: integer
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                inclusive: true
+      - name: on_order
+        data_type: integer
+    metrics:
+      - name: units_on_hand
+        label: Units on hand
+        description: Stock on hand on the last snapshot day of the period (semi-additive over time).
+        type: simple
+        agg: sum
+        expr: on_hand
+        non_additive_dimension:
+          name: snapshot_date
+          window_agg: max
+      - name: units_on_order
+        label: Units on order
+        description: Units on open purchase or transfer orders on the last snapshot day of the period.
+        type: simple
+        agg: sum
+        expr: on_order
+        non_additive_dimension:
+          name: snapshot_date
+          window_agg: max

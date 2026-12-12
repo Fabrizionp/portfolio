@@ -29,6 +29,12 @@ QUERIES = {
         union all select 'silver.slv_inventory_daily', count(*) from silver.slv_inventory_daily
         union all select 'gold.gld_sales_daily_by_channel', count(*) from gold.gld_sales_daily_by_channel
         union all select 'gold.gld_inventory_needs', count(*) from gold.gld_inventory_needs
+        union all select 'marts.dim_date', count(*) from marts.dim_date
+        union all select 'marts.dim_product', count(*) from marts.dim_product
+        union all select 'marts.dim_channel', count(*) from marts.dim_channel
+        union all select 'marts.fct_order_lines', count(*) from marts.fct_order_lines
+        union all select 'marts.fct_orders', count(*) from marts.fct_orders
+        union all select 'marts.fct_inventory_daily', count(*) from marts.fct_inventory_daily
         """,
     ),
     "gld_sales_daily_by_channel.md": (

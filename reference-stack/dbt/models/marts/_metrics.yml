@@ -1,0 +1,19 @@
+version: 2
+
+# Metrics that combine two semantic models. MetricFlow computes each input on its own grain and joins them on the
+# group-by, so average order value is net revenue (order lines) over orders (order fact), never an average of lines.
+
+metrics:
+  - name: average_order_value
+    label: Average order value
+    description: Net revenue per order that became a sale.
+    type: ratio
+    numerator: net_revenue
+    denominator: orders
+
+  - name: units_per_order
+    label: Units per order
+    description: Units sold per order that became a sale.
+    type: ratio
+    numerator: units
+    denominator: orders
