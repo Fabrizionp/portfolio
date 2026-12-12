@@ -36,7 +36,8 @@ jobs:
           cache-dependency-path: |
             reference-stack/requirements.txt
             reference-stack/requirements-dev.txt
-      - run: pip install -r requirements-dev.txt
+            reference-stack/constraints.txt
+      - run: pip install -r requirements-dev.txt -c constraints.txt
       - name: Seeds match the generator
         run: python data/generate.py --check
       - name: dbt deps
@@ -60,6 +61,9 @@ jobs:
         working-directory: reference-stack/dbt
       - name: The semantic layer validates, including against the warehouse
         run: mf validate-configs
+        working-directory: reference-stack/dbt
+      - name: The dbt docs site generates (what the pages workflow publishes)
+        run: dbt docs generate --static --profiles-dir .
         working-directory: reference-stack/dbt
       - name: Agent evaluation set, MCP guards and protocol, Claude Code hook
         run: python -m pytest
