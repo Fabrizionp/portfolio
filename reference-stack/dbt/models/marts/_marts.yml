@@ -273,10 +273,27 @@ models:
     metrics:
       - name: net_revenue
         label: Net revenue
-        description: Revenue after discounts, from sold lines (cancelled orders excluded).
+        description: >
+          Revenue after discounts and before returns: every sold line, including orders later returned (cancelled
+          orders are never sales). Gold's net_revenue means the same. For the revenue that stayed, use
+          net_revenue_after_returns.
         type: simple
         agg: sum
         expr: net_revenue
+      - name: returned_revenue
+        label: Returned revenue
+        description: Net revenue on the lines of orders that were later returned.
+        type: simple
+        agg: sum
+        expr: case when order_status = 'returned' then net_revenue else 0 end
+      - name: net_revenue_after_returns
+        label: Net revenue after returns
+        description: Net revenue minus the revenue of returned orders.
+        type: derived
+        expr: net_revenue - returned_revenue
+        input_metrics:
+          - name: net_revenue
+          - name: returned_revenue
       - name: gross_revenue
         label: Gross revenue
         description: Quantity times unit price, before discounts.
@@ -495,19 +512,25 @@ models:
     metrics:
       - name: units_on_hand
         label: Units on hand
-        description: Stock on hand on the last snapshot day of the period (semi-additive over time).
+        description: >
+          Stock on hand on the last snapshot day of the period, taken per channel and SKU and then summed, so a
+          channel or SKU whose last snapshot is earlier than the others still counts (semi-additive over time).
         type: simple
         agg: sum
         expr: on_hand
         non_additive_dimension:
           name: snapshot_date
           window_agg: max
+          group_by: [channel, product]
       - name: units_on_order
         label: Units on order
-        description: Units on open purchase or transfer orders on the last snapshot day of the period.
+        description: >
+          Units on open purchase or transfer orders on the last snapshot day of the period, per channel and SKU,
+          then summed.
         type: simple
         agg: sum
         expr: on_order
         non_additive_dimension:
           name: snapshot_date
           window_agg: max
+          group_by: [channel, product]
