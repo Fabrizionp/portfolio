@@ -15,9 +15,11 @@ models:
             expression: "gross_profit <= net_revenue"
     columns:
       - name: order_date
+        description: "The day the orders were placed."
         data_type: date
         data_tests: [not_null]
       - name: channel_code
+        description: "The sales channel."
         data_type: varchar
         data_tests:
           - not_null
@@ -26,10 +28,13 @@ models:
                 to: ref('brz_channels')
                 field: channel_code
       - name: orders
+        description: "Distinct orders with at least one sold line (cancelled orders excluded)."
         data_type: integer
       - name: units
+        description: "Units sold."
         data_type: integer
       - name: net_revenue
+        description: "Revenue after discounts and before returns."
         data_type: decimal(18,2)
         data_tests:
           - dbt_utils.accepted_range:
@@ -37,10 +42,13 @@ models:
                 min_value: 0
                 inclusive: true
       - name: cogs
+        description: "Cost of goods sold at the current unit cost."
         data_type: decimal(18,2)
       - name: gross_profit
+        description: "net_revenue minus cogs."
         data_type: decimal(18,2)
       - name: customers
+        description: "Distinct customers; not additive across days or channels."
         data_type: integer
 
   - name: gld_inventory_needs
@@ -62,27 +70,35 @@ models:
             expression: "days_of_cover is not null or days_of_cover_note is not null"
     columns:
       - name: as_of_date
+        description: "The day the row describes (the dbt variable as_of_date)."
         data_type: date
         data_tests: [not_null]
       - name: channel_code
+        description: "AWD, FBA, SHOPIFY, TARGET or WALMART."
         data_type: varchar
         data_tests: [not_null]
       - name: channel_kind
+        description: "buy (receives purchase orders) or transfer (supplied from a stocking channel)."
         data_type: varchar
         data_tests:
           - accepted_values:
               arguments:
                 values: [buy, transfer]
       - name: supplied_from
+        description: "The stocking channel a transfer channel is supplied from; null for buying channels."
         data_type: varchar
       - name: sku
+        description: "The SKU."
         data_type: varchar
         data_tests: [not_null]
       - name: product_name
+        description: "Product name with its size."
         data_type: varchar
       - name: category
+        description: "Cold therapy, Compression or Recovery."
         data_type: varchar
       - name: on_hand
+        description: "Units in stock on as_of_date (0 when there is no snapshot)."
         data_type: integer
         data_tests:
           - dbt_utils.accepted_range:
@@ -90,6 +106,7 @@ models:
                 min_value: 0
                 inclusive: true
       - name: on_order
+        description: "Units on open orders on as_of_date."
         data_type: integer
         data_tests:
           - dbt_utils.accepted_range:
@@ -97,26 +114,35 @@ models:
                 min_value: 0
                 inclusive: true
       - name: units_window
+        description: "Units sold in the velocity window (28 days); for a stocking channel, the sales of the channels it supplies."
         data_type: integer
       - name: units_per_day
+        description: "units_window divided by the window length."
         data_type: decimal(10,2)
       - name: safety_stock
+        description: "Units to keep in reserve: units_per_day times the channel's safety days, rounded up."
         data_type: integer
       - name: lead_time_days
+        description: "The channel's lead time in days."
         data_type: integer
       - name: purchase_frequency_days
+        description: "The channel's purchase cycle in days."
         data_type: integer
       - name: days_of_cover
+        description: "on_hand divided by units_per_day; null when there was no demand (days_of_cover_note says so)."
         data_type: decimal(10,1)
       - name: days_of_cover_note
+        description: "Why days_of_cover is empty, e.g. 'no demand in the last 28 days'; null when it is filled."
         data_type: varchar
       - name: status
+        description: "Critical (at or below safety stock), Warning (at or below safety stock plus lead-time demand) or OK; one rule, the stock_status macro."
         data_type: varchar
         data_tests:
           - accepted_values:
               arguments:
                 values: [Critical, Warning, OK]
       - name: recommended_qty
+        description: "Units to buy or transfer, in whole cases (the reorder_quantity macro); 0 when covered."
         data_type: integer
         data_tests:
           - dbt_utils.accepted_range:
@@ -124,6 +150,8 @@ models:
                 min_value: 0
                 inclusive: true
       - name: recommended_cases
+        description: "recommended_qty divided by case_size."
         data_type: integer
       - name: case_size
+        description: "Units per case."
         data_type: integer
