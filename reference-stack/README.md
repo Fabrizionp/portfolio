@@ -25,9 +25,9 @@ mf query --metrics net_revenue,average_order_value --group-by channel__channel_c
 cd .. && python -m pytest                              # evaluation set, guards, MCP protocol, hook
 ```
 
-Measured on a laptop (Windows, Python 3.13, fresh clone and fresh venv): the install takes 107 s; the first
-`dbt build` 10 s on the clock (99 steps: 5 seeds, 16 models, 78 tests; dbt reports 3.8 s); an incremental rebuild 5
-to 7 s; `sqlfluff lint` 5 s; `mf validate-configs` 5 s; `dbt docs generate` 4 s; pytest 152 passed in 16 s. The result is one file,
+Measured in two fresh-clone runs on a laptop (Windows, Python 3.13, fresh venv): the install takes 99 to 107 s;
+the first `dbt build` 10 to 17 s on the clock (99 steps: 5 seeds, 16 models, 78 tests; dbt reports 3.8 to 5.9 s);
+`sqlfluff lint`, `mf validate-configs` and `dbt docs generate` 4 to 13 s each; pytest 152 passed in 16 to 25 s. The result is one file,
 `dbt/reference_stack.duckdb`. On Windows, set `PYTHONUTF8=1` before `mf`; its progress spinner fails on the
 default console encoding.
 
