@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(python data/generate.py *)",
+      "Bash(python scripts/export_samples.py *)",
+      "Bash(dbt deps *)",
+      "Bash(dbt parse *)",
+      "Bash(dbt build *)",
+      "Bash(mf validate-configs *)",
+      "Bash(sqlfluff lint *)",
+      "Bash(python -m pytest *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"${CLAUDE_PROJECT_DIR}/.claude/hooks/protect_generated.py\""
+          }
+        ]
+      }
+    ]
+  }
+}
