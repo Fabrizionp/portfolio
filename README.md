@@ -5,17 +5,17 @@
 
 ## In 30 seconds
 
-**Analytics engineer (SQL · dbt · Snowflake)** building production data platforms for US e-commerce and retail
-clients since 2024, remote from São Paulo with overlap on US business hours. I write the SQL and dbt from ingestion
-to tested Gold tables, and build the BI and AI products people use on top of them, so companies make better
-decisions with their data.
+**Analytics engineer and Data Team Lead (SQL · dbt · Snowflake)** building production data platforms for US
+e-commerce and retail clients since 2024, remote from São Paulo with overlap on US business hours. I lead the work
+from ingestion to tested Gold tables and the BI and AI products people use on top of them, and stay hands-on, so
+companies make better decisions with their data.
 
 - **Looking for:** a remote Analytics Engineer or Data Engineer role with a US or Canadian team, full-time or a
   long-term USD contract.
-- **Experience:** Founder and lead analytics engineer, 360BI (Aug 2025 to present, US clients) · Data Specialist,
-  Trinity BI, US remote (Sep 2024 to Sep 2025) · Market Intelligence Specialist, ICL South America (2023 to 2024) ·
-  Management intern, Siemens Healthineers (2021 to 2022). Also founder of Laboris AI, a legal-tech startup (2026,
-  [below](#beyond-analytics-engineering)).
+- **Experience:** Data Team Lead, Trinity BI, US clients (Aug 2025 to present; promoted from Senior Data Analyst,
+  Sep 2024 to Jul 2025) · Market Intelligence Specialist, ICL South America (2023 to 2024) · Management intern,
+  Siemens Healthineers (2021 to 2022). Also founder of Laboris AI, a legal-tech side venture
+  ([below](#beyond-analytics-engineering)).
 - **Results:**
   - Restored about $133k of missing product cost across 50,000+ sales lines of a US retailer, with two fixes
     shipped behind flags and a logged backfill, so Power BI stopped overstating gross margin ([CS-04](case-studies/04-lakehouse-every-15-minutes.md)).
@@ -67,9 +67,6 @@ detail comes after it.
 | 02 | [The contract between the pipeline and the app](case-studies/02-producer-consumer-contract.md) | The app and the pipeline show the same number; the central-warehouse purchase recommendation fell 17.8% once double-counted demand was removed |
 | 07 | [Self-service BI and the design process](case-studies/07-self-service-bi-and-design-process.md) | 200+ users on 20+ dashboards at ICL with manual work down 60%; manual reporting down 70% at Siemens Healthineers |
 | 03 | [StockSync Pro: an inventory intelligence product](case-studies/03-inventory-intelligence-product.md) | The weekly buy for five channels from one screen, every number matching the warehouse |
-
-Also at 360BI, without a case study yet: large-scale web-scraping infrastructure for Brazilian enterprise
-partners.
 
 ### Beyond analytics engineering
 

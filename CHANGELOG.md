@@ -4,6 +4,12 @@ All notable changes to this portfolio. The format follows [Keep a Changelog](htt
 and the versions follow [Semantic Versioning](https://semver.org/): a new case study or practice is a minor
 version, a correction is a patch.
 
+## [1.5.1] · 2026-12-13
+
+### Changed
+- README: the experience line follows the CV (Data Team Lead at Trinity BI, promoted from Senior Data Analyst), the
+  opening describes the role as lead and hands-on, and the "also" line under the case studies is removed.
+
 ## [1.5.0] · 2026-12-12
 
 ### Added
@@ -121,5 +127,6 @@ version, a correction is a patch.
 - The hub: seven case studies, two practice documents, the reference-stack roadmap, three synthetic-data demos
   and their screenshots.
 
+[1.5.1]: https://github.com/Fabrizionp/portfolio/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/Fabrizionp/portfolio/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/Fabrizionp/portfolio/releases/tag/v1.4.0
