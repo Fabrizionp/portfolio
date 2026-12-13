@@ -41,9 +41,14 @@ def verdict(call: object) -> str | None:
     target = tool_input.get("file_path") or tool_input.get("notebook_path")
     if not isinstance(target, str) or not target:
         raise Malformed(f"{call['tool_name']} has no file path")
+    if "\x00" in target:
+        raise Malformed("the file path contains a NUL character")
+    cwd = call.get("cwd")
+    if cwd is not None and not isinstance(cwd, str):
+        raise Malformed("cwd is not a string")
     path = Path(target)
     if not path.is_absolute():
-        path = Path(call.get("cwd") or Path.cwd()) / path
+        path = Path(cwd or Path.cwd()) / path
     try:
         relative = path.resolve().relative_to(ROOT)
     except ValueError:
@@ -59,7 +64,7 @@ def verdict(call: object) -> str | None:
 
 def main() -> int:
     try:
-        reason = verdict(json.loads(sys.stdin.read()))
+        reason = verdict(json.loads(sys.stdin.buffer.read().decode("utf-8")))   # UTF-8 whatever the locale
     except (json.JSONDecodeError, UnicodeDecodeError, Malformed) as err:
         print(f"protect_generated: cannot read the tool call ({err}), so the edit is blocked", file=sys.stderr)
         return 2

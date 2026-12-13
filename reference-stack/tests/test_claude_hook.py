@@ -60,11 +60,25 @@ def test_everything_else_goes_through(tool, tool_input) -> None:
     json.dumps({"tool_name": "Edit", "tool_input": "samples/row_counts.md"}),
     json.dumps({"tool_name": "Edit", "tool_input": {}}),
     json.dumps({"tool_name": "Write", "tool_input": {"file_path": 42}}),
+    json.dumps({"tool_name": "Edit", "tool_input": {"file_path": "dbt/seeds/orders.csv\u0000.md"}}),
+    json.dumps({"tool_name": "Edit", "tool_input": {"file_path": "dbt/seeds/orders.csv"}, "cwd": 7}),
 ])
 def test_input_it_cannot_read_blocks_the_edit(stdin: str) -> None:
     result = run_hook(stdin)
     assert result.returncode == 2
     assert "cannot read the tool call" in result.stderr
+
+
+def test_a_utf8_path_is_read_as_utf8_whatever_the_locale(tmp_path: Path) -> None:
+    # Claude Code sends UTF-8; decoding with the Windows locale (cp1252) would garble a path like this and let it by
+    root = tmp_path / "revisão" / "reference-stack"
+    hook = root / ".claude" / "hooks" / HOOK.name
+    hook.parent.mkdir(parents=True)
+    shutil.copy(HOOK, hook)
+    stdin = json.dumps({"tool_name": "Edit", "tool_input": {"file_path": str(root / "dbt" / "seeds" / "orders.csv")},
+                        "cwd": str(root), "hook_event_name": "PreToolUse"}, ensure_ascii=False).encode("utf-8")
+    result = subprocess.run([sys.executable, str(hook)], input=stdin, capture_output=True, timeout=30)
+    assert result.returncode == 2, result.stderr
 
 
 @pytest.mark.skipif(BASH is None, reason="bash is not on PATH")

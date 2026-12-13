@@ -18,7 +18,7 @@ version, a correction is a patch.
   snippets for Claude Code and Claude Desktop.
 - `evals/questions.yml`: 27 business questions with the tool call and an expected answer computed by SQL that
   never reads the marts (three recomputed from Bronze); pytest runs them with the guard, protocol, reconciliation,
-  hook and catalog tests (152 tests).
+  hook and catalog tests (162 tests).
 - `reference-stack/CLAUDE.md` and `.claude/settings.json`: an allowlist of exact commands, deny rules, and a hook
   that blocks hand edits of generated files and fails closed.
 - sqlfluff with the dbt templater (`dbt/.sqlfluff`); `samples/mcp_query_metric.md`; `constraints.txt` with every

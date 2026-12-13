@@ -7,7 +7,7 @@ reproduction of their patterns on synthetic data, written from scratch for this 
 DuckDB with Bronze, Silver and Gold layers and a star schema next to Gold; the dbt Semantic Layer (MetricFlow) with
 19 governed metrics; a read-only MCP server that lets an AI agent ask those metrics and the published tables, with
 the provenance of every number; a 27-question evaluation set that checks the agent-facing answers against
-independent SQL; 78 data tests, 152 pytest tests and SQL lint; and a CI job that runs all of it from a fresh clone
+independent SQL; 78 data tests, 162 pytest tests and SQL lint; and a CI job that runs all of it from a fresh clone
 on every pull request. Waves 1 and 2 of Phase 2 in the [roadmap](ROADMAP.md).
 
 ## Try it in five minutes
@@ -27,7 +27,7 @@ cd .. && python -m pytest                              # evaluation set, guards,
 
 Measured in two fresh-clone runs on a laptop (Windows, Python 3.13, fresh venv): the install takes 99 to 107 s;
 the first `dbt build` 10 to 17 s on the clock (99 steps: 5 seeds, 16 models, 78 tests; dbt reports 3.8 to 5.9 s);
-`sqlfluff lint`, `mf validate-configs` and `dbt docs generate` 4 to 13 s each; pytest 152 passed in 16 to 25 s. The result is one file,
+`sqlfluff lint`, `mf validate-configs` and `dbt docs generate` 4 to 13 s each; pytest 162 passed in 15 to 25 s. The result is one file,
 `dbt/reference_stack.duckdb`. On Windows, set `PYTHONUTF8=1` before `mf`; its progress spinner fails on the
 default console encoding.
 
@@ -82,9 +82,10 @@ that produced it, the metric definitions or the relations read, and for `query_m
 1. *Two parsers must agree.* DuckDB's own parser (the one that runs the query, so no quoting trick can hide a table
    from it) must see exactly one SELECT, and its syntax tree is walked scope by scope; sqlglot reads the query again
    with scope analysis. A name counts as a CTE only where that CTE is visible (a CTE body sees the ones defined
-   before it); any other relation must be `marts.<table>` or `gold.<table>`. Table functions, SHOW, DESCRIBE,
-   SUMMARIZE and functions that read settings, variables, secrets or the catalog (`current_setting`,
-   `getvariable`, `duckdb_*`, `pg_*` and others) are refused.
+   before it, and a recursive CTE's anchor does not see itself); any other relation must be `marts.<table>` or
+   `gold.<table>`. Table functions, SHOW, DESCRIBE, SUMMARIZE and functions that read settings, variables, secrets
+   or the catalog, or that bind SQL text against it (`current_setting`, `getvariable`, `json_serialize_plan`,
+   `duckdb_*`, `pg_*` and others) are refused.
 2. *A read-only child process.* The query runs in a separate Python process ([`sandbox.py`](mcp_server/sandbox.py))
    on a connection opened `read_only`, with file system access disabled and the configuration locked, so a
    statement the parsers let through still cannot write, attach a database, install an extension or read a file.
@@ -176,15 +177,15 @@ erDiagram
 | `recommended_qty_is_whole_cases` | The quantity to order is a multiple of the case size |
 | 69 generic tests (`dbt_utils` and built-in) | Keys unique and present, a relationships test on every foreign key of the marts, composite keys unique per layer, ranges, accepted values, revenue arithmetic (`net = gross - discount`, `profit = net - cost`) |
 
-152 pytest tests run after the build:
+162 pytest tests run after the build:
 
 | File | Tests | What it proves |
 |---|---|---|
 | [`test_evals.py`](tests/test_evals.py) | 51 | The 27 evaluation cases; that no expected answer reads the marts (22 checks); that three are recomputed from Bronze; a check on the set |
-| [`test_guard.py`](tests/test_guard.py) | 74 | Each refusal of `run_sql` and `query_metric` with its reason, the CTE-shadowing and quoting tricks included; writes and file reads fail at the connection even without the parsers; the row cap, the 1 MB cap and cut strings; a runaway query killed at a 1 s deadline; a build holding the file |
+| [`test_guard.py`](tests/test_guard.py) | 81 | Each refusal of `run_sql` and `query_metric` with its reason, the CTE-shadowing, recursive-anchor, plan-serializing and quoting tricks included; NaN and Infinity returned as null; writes and file reads fail at the connection even without the parsers; the row cap, the 1 MB cap and cut strings; a runaway query killed at a 1 s deadline; a build holding the file |
 | [`test_mcp_protocol.py`](tests/test_mcp_protocol.py) | 3 | Over the protocol: five tools, all annotated read-only; a question and a refusal; the stdio launch a client configures |
 | [`test_reconciliation.py`](tests/test_reconciliation.py) | 2 | The reconciliation bites: on a copy of the build, one cent added to one line, or one line deleted, fails the compiled test |
-| [`test_claude_hook.py`](tests/test_claude_hook.py) | 21 | The hook blocks hand edits of seeds and samples, blocks input it cannot read, finds a working Python or blocks; the allowlist holds only the exact commands CLAUDE.md lists |
+| [`test_claude_hook.py`](tests/test_claude_hook.py) | 24 | The hook blocks hand edits of seeds and samples (UTF-8 paths included, whatever the locale), blocks input it cannot read, finds a working Python or blocks; the allowlist holds only the exact commands CLAUDE.md lists |
 | [`test_catalog.py`](tests/test_catalog.py) | 1 | Every published table and column has a description (what `list_tables` and the dbt docs show) |
 
 ### What CI does on every pull request

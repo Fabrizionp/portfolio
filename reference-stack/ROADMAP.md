@@ -44,7 +44,7 @@ Delivered:
   `mf validate-configs` in CI (semantic and warehouse validations; 0 errors). **Met in wave 2.**
 - **AC-11** The MCP server SHALL NOT write to the database, read a file, read an unpublished schema or catalog view,
   or return a setting; IF a request would, THEN it SHALL refuse and say what to do instead. →
-  `tests/test_guard.py` (74 cases, including CTE-shadowed catalog views, `current_setting` and quoting tricks) and the
+  `tests/test_guard.py` (81 cases, including CTE-shadowed and recursive-anchor catalog views, `current_setting`, `json_serialize_plan` and quoting tricks) and the
   four refusal cases of the evaluation set. **Met in wave 2.**
 - **AC-19** WHEN an agent's query runs past the deadline, the server SHALL stop it; the rows of an answer SHALL NOT
   exceed 1 MB of JSON, and every cut SHALL be flagged. → `tests/test_guard.py` kills `list_sum(range(2000000000))`

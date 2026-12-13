@@ -53,6 +53,23 @@ REFUSED = {
     "(with sqlite_master as (select 1) select 1 from sqlite_master)": "`sqlite_master` is neither",
     "select * from slv_orders where exists (with slv_orders as (select 1) select 1 from slv_orders)":
         "`slv_orders` is neither",
+    # a recursive CTE's anchor is bound before the CTE exists, so a catalog view there must not pass as the CTE
+    "with recursive duckdb_tables as (select schema_name, table_name from duckdb_tables union all "
+    "select schema_name, table_name from duckdb_tables where false) select * from duckdb_tables":
+        "`duckdb_tables` is neither",
+    "with recursive duckdb_databases as (select database_name, path from duckdb_databases union all "
+    "select database_name, path from duckdb_databases where false) select * from duckdb_databases":
+        "`duckdb_databases` is neither",
+    "with recursive pg_settings as (select name, setting from pg_settings union all "
+    "select name, setting from pg_settings where false) select * from pg_settings": "`pg_settings` is neither",
+    "select * from (with recursive duckdb_columns as (select table_name, column_name from duckdb_columns "
+    "union all select table_name, column_name from duckdb_columns where false) select * from duckdb_columns)":
+        "`duckdb_columns` is neither",
+    # functions that bind SQL text against the catalog
+    "select substr(json_serialize_plan('select * from silver.slv_orders'), 1, 2000) as p":
+        "function `json_serialize_plan`",
+    "select json_serialize_plan('select count(*) from silver.slv_orders', optimize := true) as p":
+        "function `json_serialize_plan`",
     # functions that expose settings (local paths), variables, secrets or the catalog
     "select current_setting('temp_directory') as t": "function `current_setting`",
     "select current_schemas(true) as s": "function `current_schemas`",
@@ -112,6 +129,11 @@ def test_rows_are_capped_and_truncation_is_reported() -> None:
     for bad in (5000, 0, True):
         with pytest.raises(warehouse.RefusedError, match="max_rows"):
             tools.run_sql("select 1 as one from marts.dim_channel", max_rows=bad)
+
+
+def test_non_finite_numbers_come_back_as_null() -> None:
+    answer = tools.run_sql("select 'nan'::double as a, 'inf'::double as b from marts.dim_channel limit 1")
+    assert answer["rows"] == [{"a": None, "b": None}]
 
 
 def test_the_response_is_capped_in_bytes_and_long_strings_are_cut(monkeypatch: pytest.MonkeyPatch) -> None:

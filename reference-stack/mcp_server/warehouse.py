@@ -52,9 +52,11 @@ MAX_RESPONSE_BYTES = 1_000_000              # REFERENCE_STACK_MAX_RESPONSE_BYTES
 DENIED_FUNCTIONS = {
     "current_setting", "getvariable", "getenv", "which_secret", "current_schemas", "sql_auto_complete",
     "query", "query_table", "json_serialize_sql", "json_deserialize_sql", "json_execute_serialized_sql",
+    "in_search_path", "obj_description", "col_description", "shobj_description",
 }
+# json_serialize_plan binds any SQL string against the real catalog and folds counts and predicates into the plan.
 DENIED_FUNCTION_PREFIXES = ("duckdb_", "pragma_", "pg_", "read_", "parquet_", "sqlite_", "iceberg_", "delta_",
-                            "postgres_", "mysql_")
+                            "postgres_", "mysql_", "json_serialize", "json_deserialize", "json_execute")
 _FORBIDDEN_NODES = (exp.Into, exp.Insert, exp.Update, exp.Delete, exp.Create, exp.Drop, exp.Alter, exp.Command,
                     exp.Copy, exp.Pragma, exp.Set, exp.Merge, exp.TruncateTable, exp.Describe)
 
@@ -121,8 +123,13 @@ def _walk_duckdb(node: Any, visible: frozenset, found: set) -> None:
         visible = frozenset(seen)
     kind = node.get("type")
     if kind == "RECURSIVE_CTE_NODE":
-        visible = visible | {str(node.get("cte_name", "")).lower()}
-    elif kind == "BASE_TABLE":
+        # DuckDB binds the anchor (left) before the recursive CTE exists, so only the recursive branch sees its name
+        name = str(node.get("cte_name", "")).lower()
+        for key, value in node.items():
+            if key != "cte_map":
+                _walk_duckdb(value, visible if key == "left" else visible | {name}, found)
+        return
+    if kind == "BASE_TABLE":
         relation = _check_relation(node.get("catalog_name", ""), node.get("schema_name", ""),
                                    node.get("table_name", ""), visible)
         if relation:

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import sys
 import uuid
 from decimal import Decimal
@@ -48,6 +49,8 @@ def to_json_value(value: Any, max_cell: int | None = None, cut: list | None = No
         return [to_json_value(v, max_cell, cut) for v in items]
     if isinstance(value, dict):
         return {str(k): to_json_value(v, max_cell, cut) for k, v in value.items()}
+    if isinstance(value, float) and not math.isfinite(value):
+        return None                                   # NaN and Infinity are not JSON
     if value is None or isinstance(value, (bool, int, float)):
         return value
     return str(value)
@@ -81,7 +84,7 @@ def run(request: dict) -> dict:
                     truncated = True
                     break
                 row = {c: to_json_value(v, max_cell, cut) for c, v in zip(columns, raw)}
-                row_bytes = len(json.dumps(row)) + 1
+                row_bytes = len(json.dumps(row, allow_nan=False)) + 1
                 if size + row_bytes > max_bytes:
                     truncated = True
                     break
@@ -96,7 +99,7 @@ def run(request: dict) -> dict:
 
 def main() -> None:
     request = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-    sys.stdout.buffer.write(json.dumps(run(request), ensure_ascii=True).encode("ascii"))
+    sys.stdout.buffer.write(json.dumps(run(request), ensure_ascii=True, allow_nan=False).encode("ascii"))
 
 
 if __name__ == "__main__":

@@ -48,7 +48,7 @@ decisions with their data.
 | BI and stakeholder-facing analytics | [CS-03](case-studies/03-inventory-intelligence-product.md), [CS-07](case-studies/07-self-service-bi-and-design-process.md) (Power BI, PL-300, 200+ users) |
 | AI on data: semantic layer, text-to-SQL, MCP, LLM extraction | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (MCP server over Gold), [CS-03](case-studies/03-inventory-intelligence-product.md) (text-to-SQL over a semantic view), [CS-04](case-studies/04-lakehouse-every-15-minutes.md) (text-to-SQL with golden queries), [CS-05](case-studies/05-agentic-extraction-platform.md), [reference stack](reference-stack/README.md#connect-an-ai-agent-over-mcp) (runnable: a read-only MCP server over the dbt Semantic Layer, with a 27-question evaluation set in CI) |
 | AI-assisted engineering with judgment (Claude Code) | [CS-06](case-studies/06-agentic-delivery-at-scale.md), [Playbook](practices/agentic-delivery-playbook.md) |
-| Python | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (151 pytest tests), [CS-05](case-studies/05-agentic-extraction-platform.md), [reference stack](reference-stack/README.md) (152 pytest tests) |
+| Python | [CS-01](case-studies/01-multi-client-dbt-dagster-platform.md) (151 pytest tests), [CS-05](case-studies/05-agentic-extraction-platform.md), [reference stack](reference-stack/README.md) (162 pytest tests) |
 | Working with stakeholders | [CS-03](case-studies/03-inventory-intelligence-product.md) (acceptance with the planner), [Method](practices/requirements-and-design-thinking.md) |
 
 ---
