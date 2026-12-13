@@ -68,8 +68,8 @@ detail comes after it.
 | 07 | [Self-service BI and the design process](case-studies/07-self-service-bi-and-design-process.md) | 200+ users on 20+ dashboards at ICL with manual work down 60%; manual reporting down 70% at Siemens Healthineers |
 | 03 | [StockSync Pro: an inventory intelligence product](case-studies/03-inventory-intelligence-product.md) | The weekly buy for five channels from one screen, every number matching the warehouse |
 
-Also at 360BI, without a case study yet: large-scale web-scraping infrastructure and a vehicle-auction platform
-built in partnership with B3 (Brazil's stock exchange), both for Brazilian enterprise partners.
+Also at 360BI, without a case study yet: large-scale web-scraping infrastructure for Brazilian enterprise
+partners.
 
 ### Beyond analytics engineering
 
