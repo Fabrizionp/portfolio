@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(python data/generate.py)",
+      "Bash(python data/generate.py --check)",
+      "Bash(python scripts/export_samples.py)",
+      "Bash(python scripts/export_samples.py --check)",
+      "Bash(cd dbt)",
+      "Bash(cd ..)",
+      "Bash(dbt deps --profiles-dir .)",
+      "Bash(dbt parse --profiles-dir .)",
+      "Bash(dbt build --profiles-dir .)",
+      "Bash(dbt build --profiles-dir . --vars '{loaded_through: \"2026-10-31 23:59:59\"}')",
+      "Bash(dbt docs generate --static --profiles-dir .)",
+      "Bash(mf validate-configs)",
+      "Bash(sqlfluff lint models tests)",
+      "Bash(python -m pytest)"
+    ],
+    "deny": [
+      "Bash(dbt *--add-package*)",
+      "Bash(dbt *--target*)",
+      "Bash(dbt * -t *)",
+      "Bash(dbt *--profiles-dir ~*)",
+      "Bash(sqlfluff *--library-path*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/protect_generated.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}

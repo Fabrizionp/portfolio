@@ -16,7 +16,7 @@ const files = [];
 })(root);
 const blocks = [];
 for (const f of files) {
-  const t = readFileSync(f, "utf8"); const re = /```mermaid\n([\s\S]*?)```/g; let m, i = 0;
+  const t = readFileSync(f, "utf8"); const re = /```mermaid\r?\n([\s\S]*?)```/g; let m, i = 0;
   while ((m = re.exec(t))) blocks.push({ file: f.slice(root.length + 1), idx: ++i, code: m[1] });
 }
 

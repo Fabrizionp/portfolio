@@ -10,3 +10,6 @@ reference-stack/dbt/logs/
 *.duckdb.wal
 __pycache__/
 .user.yml
+.claude/settings.local.json
+**/.claude/settings.local.json
+.pytest_cache/

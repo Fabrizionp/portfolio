@@ -1,6 +1,8 @@
-# The reference stack builds from a fresh clone on every pull request: seeds regenerated and compared, dbt build on
-# DuckDB under the two-minute budget (AC-1), a second build that must change nothing, and the committed samples
-# compared with the build. No secrets, no warehouse account.
+# The reference stack builds from a fresh clone on every pull request: seeds regenerated and compared; dbt build on
+# DuckDB under the two-minute budget (AC-1) with the loads through October 31; a second build that takes the later
+# loads incrementally and must land on the committed samples; a third that must change nothing; SQL lint; the
+# semantic layer validated against the warehouse; the dbt docs generated; and pytest (the agent evaluation set, the
+# MCP server's guards and protocol, the Claude Code hook). No secrets, no warehouse account.
 name: reference-stack
 
 on:
@@ -31,18 +33,38 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: reference-stack/requirements.txt
-      - run: pip install -r requirements.txt
+          cache-dependency-path: |
+            reference-stack/requirements.txt
+            reference-stack/requirements-dev.txt
+            reference-stack/constraints.txt
+      - run: pip install -r requirements-dev.txt -c constraints.txt
       - name: Seeds match the generator
         run: python data/generate.py --check
       - name: dbt deps
         run: dbt deps --profiles-dir .
         working-directory: reference-stack/dbt
-      - name: dbt build from a fresh clone in under two minutes (AC-1)
-        run: timeout 120 dbt build --profiles-dir .
+      - name: dbt build from a fresh clone in under two minutes (AC-1), with the loads through October 31
+        run: >-
+          timeout 120 dbt build --profiles-dir . --vars '{loaded_through: "2026-10-31 23:59:59"}'
         working-directory: reference-stack/dbt
-      - name: A second build changes nothing (the incremental model is idempotent)
+      - name: A second build takes the later loads (late lines, a late cancellation) incrementally
         run: dbt build --profiles-dir .
         working-directory: reference-stack/dbt
-      - name: Committed samples match the build
+      - name: Committed samples (written by one full build) match the incremental result
         run: python scripts/export_samples.py --check
+      - name: A third build changes nothing (the incremental model is idempotent)
+        run: dbt build --profiles-dir .
+        working-directory: reference-stack/dbt
+      - name: Committed samples still match
+        run: python scripts/export_samples.py --check
+      - name: SQL lint (sqlfluff, dbt templater)
+        run: sqlfluff lint models tests
+        working-directory: reference-stack/dbt
+      - name: The semantic layer validates, including against the warehouse
+        run: mf validate-configs
+        working-directory: reference-stack/dbt
+      - name: The dbt docs site generates (what the pages workflow publishes)
+        run: dbt docs generate --static --profiles-dir .
+        working-directory: reference-stack/dbt
+      - name: Agent evaluation set, MCP guards and protocol, Claude Code hook
+        run: python -m pytest

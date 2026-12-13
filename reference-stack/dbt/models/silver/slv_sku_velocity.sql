@@ -18,8 +18,9 @@ sales as (
         sum(l.quantity) as units
     from {{ ref('slv_order_lines') }} as l
     cross join as_of
-    where l.order_date > as_of.as_of_date - interval {{ var('velocity_window_days') }} day
-      and l.order_date <= as_of.as_of_date
+    where
+        l.order_date > as_of.as_of_date - interval {{ var('velocity_window_days') }} day
+        and l.order_date <= as_of.as_of_date
     group by 1, 2
 
 ),
@@ -48,7 +49,7 @@ demand as (
 select
     channel_code,
     sku,
-    sum(units)                                      as units_window,
+    sum(units)                                       as units_window,
     sum(units) / {{ var('velocity_window_days') }}.0 as units_per_day
 from demand
 group by 1, 2

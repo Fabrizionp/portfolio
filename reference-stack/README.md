@@ -1,41 +1,124 @@
-# Reference stack · a runnable Medallion project on DuckDB
+# Reference stack · dbt, a semantic layer and an MCP server, runnable on DuckDB
 
 [![reference-stack](https://github.com/Fabrizionp/portfolio/actions/workflows/reference-stack.yml/badge.svg)](https://github.com/Fabrizionp/portfolio/actions/workflows/reference-stack.yml)
 
 The case studies describe production systems whose code is private. This directory is the public, runnable
 reproduction of their patterns on synthetic data, written from scratch for this portfolio: a dbt project on
-DuckDB with Bronze, Silver and Gold layers; the situations a pipeline has to survive (late corrections, status
-changes, duplicates, cancellations) built into the data on purpose; one status rule and one reorder macro for the
-whole product; enforced contracts on Gold; 45 tests; and a CI job that builds everything from a fresh clone on
-every pull request. It is wave 1 of Phase 2 in the [roadmap](ROADMAP.md).
+DuckDB with Bronze, Silver and Gold layers and a star schema next to Gold; the dbt Semantic Layer (MetricFlow) with
+19 governed metrics; a read-only MCP server that lets an AI agent ask those metrics and the published tables, with
+the provenance of every number; a 27-question evaluation set that checks the agent-facing answers against
+independent SQL; 78 data tests, 162 pytest tests and SQL lint; and a CI job that runs all of it from a fresh clone
+on every pull request. Waves 1 and 2 of Phase 2 in the [roadmap](ROADMAP.md).
 
-## Run it
+## Try it in five minutes
 
-Python 3.12 or newer. About two minutes, most of it the install.
+Python 3.12 or newer.
 
 ```bash
 cd reference-stack
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt -c constraints.txt  # constraints.txt pins every transitive package
 python data/generate.py                                # rewrites dbt/seeds/*.csv, deterministic
 cd dbt && dbt deps --profiles-dir . && dbt build --profiles-dir .
-cd .. && python scripts/export_samples.py              # rewrites samples/*.md from the build
+mf validate-configs                                    # the semantic layer, checked against the build
+mf query --metrics net_revenue,average_order_value --group-by channel__channel_code
+cd .. && python -m pytest                              # evaluation set, guards, MCP protocol, hook
 ```
 
-`dbt build` loads the five seeds, builds five Bronze views, three Silver tables and two Gold tables, and runs the
-45 tests: 60 steps, about seven seconds on a laptop (a second build takes two). The result is one file,
-`dbt/reference_stack.duckdb`, which the DuckDB CLI or Python opens directly.
+Measured in two fresh-clone runs on a laptop (Windows, Python 3.13, fresh venv): the install takes 99 to 107 s;
+the first `dbt build` 10 to 17 s on the clock (99 steps: 5 seeds, 16 models, 78 tests; dbt reports 3.8 to 5.9 s);
+`sqlfluff lint`, `mf validate-configs` and `dbt docs generate` 4 to 13 s each; pytest 162 passed in 15 to 25 s. The result is one file,
+`dbt/reference_stack.duckdb`. On Windows, set `PYTHONUTF8=1` before `mf`; its progress spinner fails on the
+default console encoding.
 
-## What a reader sees without running anything
+Then connect an agent (next section) and ask it, for example, *"What was the average order value per channel in
+October 2026, and which tables did the number come from?"*
 
-The Gold output is committed as Markdown and regenerated from the build; CI fails when the two disagree.
+## Connect an AI agent over MCP
 
-| Sample | What it shows |
+`python -m mcp_server` starts the server on stdio. It needs the build above and `PYTHONPATH` pointing at
+`reference-stack/`. Paths below are absolute; on Windows the interpreter is `.venv\Scripts\python.exe`.
+
+**Claude Code**, from `reference-stack/`:
+
+```bash
+claude mcp add --transport stdio --env PYTHONPATH="$(pwd)" reference-stack -- "$(pwd)/.venv/bin/python" -m mcp_server
+```
+
+**Claude Desktop**, in `claude_desktop_config.json` (macOS: `~/Library/Application Support/Claude/`, Windows:
+`%APPDATA%\Claude\`):
+
+```json
+{
+  "mcpServers": {
+    "reference-stack": {
+      "command": "/absolute/path/to/portfolio/reference-stack/.venv/bin/python",
+      "args": ["-m", "mcp_server"],
+      "env": { "PYTHONPATH": "/absolute/path/to/portfolio/reference-stack" }
+    }
+  }
+}
+```
+
+`tests/test_mcp_protocol.py` starts the server exactly this way (the venv's Python, `-m mcp_server`, another
+working directory, `PYTHONPATH` set) and talks to it over stdio, so the launch the snippets configure is tested
+on every pull request.
+
+| Tool | What the agent gets |
 |---|---|
-| [row_counts.md](samples/row_counts.md) | Rows per layer: 4,165 order versions become 4,089 orders; 6,236 line versions become 5,832 sold lines; 6,349 snapshot rows become 6,300 |
-| [gld_sales_daily_by_channel.md](samples/gld_sales_daily_by_channel.md) | The last seven days by channel: orders, units, net revenue, cost, gross profit, customers |
-| [gld_inventory_needs.md](samples/gld_inventory_needs.md) | The lines to buy or transfer, Critical first, with the quantity in whole cases and the reason when a metric is missing |
-| [status_by_channel.md](samples/status_by_channel.md) | How many SKUs sit in each status per channel and the units recommended |
+| `list_metrics` | The 19 metrics: name, label, type (simple, derived, ratio, cumulative), description |
+| `describe_metric` | One metric's definition, the models it reads, and the dimensions and time grains it can be grouped or filtered by (average order value cannot be split by product; the tool says so) |
+| `query_metric` | Metrics, group-bys, an inclusive date range and equality filters. MetricFlow compiles the SQL from the dbt definitions; the agent never writes it. Returns the rows with the compiled SQL |
+| `list_tables` | The published tables (marts and Gold) with column types and descriptions, from the dbt manifest |
+| `run_sql` | One read-only SELECT on the published tables, for questions no metric answers |
+
+Every answer carries a `provenance` block: the `as_of_date` the build describes, the dbt version and invocation
+that produced it, the metric definitions or the relations read, and for `query_metric` the SQL. See
+[`samples/mcp_query_metric.md`](samples/mcp_query_metric.md) for two real answers, regenerated by CI.
+
+**What is enforced, and where.** Every agent query goes through four layers
+([`warehouse.py`](mcp_server/warehouse.py)):
+
+1. *Two parsers must agree.* DuckDB's own parser (the one that runs the query, so no quoting trick can hide a table
+   from it) must see exactly one SELECT, and its syntax tree is walked scope by scope; sqlglot reads the query again
+   with scope analysis. A name counts as a CTE only where that CTE is visible (a CTE body sees the ones defined
+   before it, and a recursive CTE's anchor does not see itself); any other relation must be `marts.<table>` or
+   `gold.<table>`. Table functions, SHOW, DESCRIBE, SUMMARIZE and functions that read settings, variables, secrets
+   or the catalog, or that bind SQL text against it (`current_setting`, `getvariable`, `json_serialize_plan`,
+   `duckdb_*`, `pg_*` and others) are refused.
+2. *A read-only child process.* The query runs in a separate Python process ([`sandbox.py`](mcp_server/sandbox.py))
+   on a connection opened `read_only`, with file system access disabled and the configuration locked, so a
+   statement the parsers let through still cannot write, attach a database, install an extension or read a file.
+3. *A deadline.* The server kills the child after 10 s (`REFERENCE_STACK_QUERY_TIMEOUT`), whatever the query is
+   doing.
+4. *A size cap.* The answer stops at the row cap (`run_sql`: 200 by default, at most 1,000; `query_metric`: 500, at
+   most 1,000) or at 1 MB of JSON rows (`REFERENCE_STACK_MAX_RESPONSE_BYTES`), and strings or lists longer than
+   2,000 items are cut; `truncated` and `strings_truncated` say so.
+
+`query_metric` takes no SQL: filter values are quoted values (no braces, no NaN, at most 100 per filter), and the
+SQL MetricFlow compiles is checked to read only the published schemas before it runs under layers 2 to 4. A
+connection lives for one call, so the server holds no lock and `dbt build` can run while an agent is connected; if
+the build holds the file, the agent gets a refusal that says so. `tests/test_guard.py` covers each layer (74
+cases), including the CTE-shadowing and quoting tricks a review found.
+
+## The evaluation set
+
+[`evals/questions.yml`](evals/questions.yml) holds 27 business questions, each with the tool call an agent should
+make and the expected answer:
+
+- 21 metric questions through `query_metric` and one through `run_sql`: revenue by month and channel, margin by
+  category, orders and average order value, distinct customers, cancellation rate, weekend against weekday, top
+  SKUs, discounts, returns, trailing seven days, stock on hand today and on a past day. The expected answer is SQL
+  over Silver, Bronze or Gold; a test parses every expected query and fails if it reads the marts the semantic
+  layer reads, so a wrong metric definition, join, filter or time window fails the case. Three of them recompute
+  the latest-version and cancellation rules from Bronze, so a bug in Silver cannot pass on both sides. Money
+  matches to half a cent, ratios to 1e-6.
+- One `describe_metric` question (can average order value be split by product category? no).
+- Four refusals: a metric grouped by a dimension it cannot reach, a DELETE, a read of the raw schema, a file read.
+
+`python -m pytest tests/test_evals.py` runs every case through the server's tool functions: **27 of 27 pass**. The
+set fixes the tool call, so it tests the server and the semantic layer, not a model's choice of tool; scoring a
+model on the same questions is a later step.
 
 ## How it is built
 
@@ -45,37 +128,94 @@ flowchart LR
     R --> B["Bronze · 5 views<br/>1:1, explicit columns and types"]
     B --> S["Silver · 3 tables<br/>latest version wins, cancellations out,<br/>incremental with a 3-day lookback"]
     S --> O["Gold · 2 tables<br/>contracts enforced,<br/>one status rule, one reorder macro"]
+    S --> M["marts · star schema<br/>3 dimensions, 3 facts,<br/>contracts and keys enforced"]
+    M -. "reconciles to the cent" .-> O
+    M --> L["Semantic layer<br/>MetricFlow, 19 metrics<br/>mf validate-configs"]
+    L --> P["MCP server, read-only<br/>5 tools, provenance on every answer"]
+    O --> P
+    P --> A["AI agent<br/>Claude Code, Claude Desktop"]
+    E["evals/questions.yml<br/>27 questions, independent SQL"] -. "pytest" .-> P
     O --> X["scripts/export_samples.py<br/>samples/*.md<br/>--check: samples match"]
-    O -. "the shape the demos read" .-> D["demos/<br/>command panel, sales overview"]
 ```
 
 | Layer | Models | Rule |
 |---|---|---|
-| **raw** (seeds) | `channels`, `products`, `orders`, `order_lines`, `inventory_snapshots` | Every loaded version is kept. 76 orders have two versions (a cancellation arrived later), 126 lines were delivered twice (the second time with the corrected quantity), 49 snapshots were delivered twice. |
+| **raw** (seeds) | `channels`, `products`, `orders`, `order_lines`, `inventory_snapshots` | Every loaded version is kept. 77 orders have two versions (a cancellation arrived later; for one August order it arrives on November 1, months after its lines), 126 lines were delivered twice (the second time with the corrected quantity), 49 snapshots were delivered twice. |
 | **Bronze** | [`brz_*`](dbt/models/bronze/_bronze.yml) | Views, 1:1 with the source, every column named and typed. No business rule. |
-| **Silver** | [`slv_orders`](dbt/models/silver/slv_orders.sql), [`slv_order_lines`](dbt/models/silver/slv_order_lines.sql), [`slv_inventory_daily`](dbt/models/silver/slv_inventory_daily.sql), [`slv_sku_velocity`](dbt/models/silver/slv_sku_velocity.sql) (ephemeral) | The latest `loaded_at` wins. `slv_order_lines` is incremental (`delete+insert` on the line key) and re-reads the last three days of loads on every run, so a late correction replaces its first version instead of sitting next to it. Cancelled orders never become sales. A stocking channel's demand is the sales of the channels it supplies. |
+| **Silver** | [`slv_orders`](dbt/models/silver/slv_orders.sql), [`slv_order_lines`](dbt/models/silver/slv_order_lines.sql), [`slv_inventory_daily`](dbt/models/silver/slv_inventory_daily.sql), [`slv_sku_velocity`](dbt/models/silver/slv_sku_velocity.sql) (ephemeral) | The latest `loaded_at` wins. `slv_order_lines` is incremental (`delete+insert` on the line key): every run re-reads the lines loaded in the last three days and every line of an order whose header changed in that window, so a late correction replaces its first version and a late status change reaches old lines; a post-hook removes the lines of an order cancelled after they arrived. Cancelled orders never become sales. A stocking channel's demand is the sales of the channels it supplies. |
 | **Gold** | [`gld_sales_daily_by_channel`](dbt/models/gold/gld_sales_daily_by_channel.sql), [`gld_inventory_needs`](dbt/models/gold/gld_inventory_needs.sql) | [Contracts enforced](dbt/models/gold/_gold.yml): a column cannot change type or disappear without the build failing. Status by [one macro](dbt/macros/stock_status.sql), quantity by [one macro](dbt/macros/reorder_quantity.sql), parameters from the channel row. A missing metric shows its reason, never a 0. |
+| **marts** | [`dim_date`](dbt/models/marts/dim_date.sql), [`dim_product`](dbt/models/marts/dim_product.sql), [`dim_channel`](dbt/models/marts/dim_channel.sql), [`fct_order_lines`](dbt/models/marts/fct_order_lines.sql), [`fct_orders`](dbt/models/marts/fct_orders.sql), [`fct_inventory_daily`](dbt/models/marts/fct_inventory_daily.sql) | A star schema built on Silver: conformed dimensions with surrogate keys, a transaction fact at the order-line grain, an order fact (every status, for counting cancellations) and a periodic inventory snapshot. [Contracts enforced](dbt/models/marts/_marts.yml) with primary keys and not-null keys as DuckDB constraints, so a line whose day, channel or SKU has no dimension row fails the build. |
+| **Semantic layer** | [`_marts.yml`](dbt/models/marts/_marts.yml), [`_metrics.yml`](dbt/models/marts/_metrics.yml) | dbt's v2 YAML on the same models: entities and dimensions on the columns, `dim_date` as the time spine. 13 simple metrics (net revenue is after discounts and before returns, as in Gold; stock is semi-additive: over a period each channel and SKU takes its last snapshot), 3 derived (gross margin %, cancellation rate %, net revenue after returns), 2 ratios across facts (average order value, units per order), 1 cumulative (net revenue, trailing 7 days). |
+
+```mermaid
+erDiagram
+    dim_date ||--o{ fct_order_lines : date_key
+    dim_channel ||--o{ fct_order_lines : channel_key
+    dim_product ||--o{ fct_order_lines : product_key
+    fct_orders ||--o{ fct_order_lines : order_id
+    dim_date ||--o{ fct_orders : date_key
+    dim_channel ||--o{ fct_orders : channel_key
+    dim_date ||--o{ fct_inventory_daily : date_key
+    dim_channel ||--o{ fct_inventory_daily : channel_key
+    dim_product ||--o{ fct_inventory_daily : product_key
+```
 
 ### The tests, and what each one guards
+
+78 dbt data tests (45 from wave 1, 33 on the marts) run inside `dbt build`:
 
 | Test | Guards |
 |---|---|
 | [`assert_late_corrections_win`](dbt/tests/assert_late_corrections_win.sql) | Every line delivered twice carries the quantity of the latest load in Silver |
 | [`assert_cancelled_orders_are_not_sales`](dbt/tests/assert_cancelled_orders_are_not_sales.sql) | An order whose latest version is cancelled has no sold line, even when its first version said fulfilled |
 | [`assert_gold_revenue_reconciles_to_silver`](dbt/tests/assert_gold_revenue_reconciles_to_silver.sql) | Gold equals Silver to the cent |
+| [`assert_marts_reconcile_to_gold`](dbt/tests/assert_marts_reconcile_to_gold.sql) | The line fact equals Gold day by day and channel by channel: orders, units, net revenue, cost and gross profit, to the cent |
+| [`assert_order_fact_matches_line_fact`](dbt/tests/assert_order_fact_matches_line_fact.sql) | Every sale has its lines, a cancelled order has none, and each order's units and revenue are those of its lines |
+| [`assert_inventory_snapshot_matches_gold`](dbt/tests/assert_inventory_snapshot_matches_gold.sql) | On `as_of_date` the snapshot fact carries the stock Gold reports, for every channel and SKU |
 | [`assert_critical_lines_get_a_recommendation`](dbt/tests/assert_critical_lines_get_a_recommendation.sql) | A Critical line with demand and nothing on order always gets a quantity |
 | `a_missing_metric_shows_its_reason` | `days_of_cover` is filled or `days_of_cover_note` says why it is not |
 | `recommended_qty_is_whole_cases` | The quantity to order is a multiple of the case size |
-| 39 generic tests (`dbt_utils` and built-in) | Keys unique and present, composite keys unique per layer, ranges (no negative stock, revenue or quantity), accepted statuses, foreign keys to channels and products, gross profit equals revenue minus cost |
+| 69 generic tests (`dbt_utils` and built-in) | Keys unique and present, a relationships test on every foreign key of the marts, composite keys unique per layer, ranges, accepted values, revenue arithmetic (`net = gross - discount`, `profit = net - cost`) |
+
+162 pytest tests run after the build:
+
+| File | Tests | What it proves |
+|---|---|---|
+| [`test_evals.py`](tests/test_evals.py) | 51 | The 27 evaluation cases; that no expected answer reads the marts (22 checks); that three are recomputed from Bronze; a check on the set |
+| [`test_guard.py`](tests/test_guard.py) | 81 | Each refusal of `run_sql` and `query_metric` with its reason, the CTE-shadowing, recursive-anchor, plan-serializing and quoting tricks included; NaN and Infinity returned as null; writes and file reads fail at the connection even without the parsers; the row cap, the 1 MB cap and cut strings; a runaway query killed at a 1 s deadline; a build holding the file |
+| [`test_mcp_protocol.py`](tests/test_mcp_protocol.py) | 3 | Over the protocol: five tools, all annotated read-only; a question and a refusal; the stdio launch a client configures |
+| [`test_reconciliation.py`](tests/test_reconciliation.py) | 2 | The reconciliation bites: on a copy of the build, one cent added to one line, or one line deleted, fails the compiled test |
+| [`test_claude_hook.py`](tests/test_claude_hook.py) | 24 | The hook blocks hand edits of seeds and samples (UTF-8 paths included, whatever the locale), blocks input it cannot read, finds a working Python or blocks; the allowlist holds only the exact commands CLAUDE.md lists |
+| [`test_catalog.py`](tests/test_catalog.py) | 1 | Every published table and column has a description (what `list_tables` and the dbt docs show) |
 
 ### What CI does on every pull request
 
 The [`reference-stack` workflow](../.github/workflows/reference-stack.yml), with no secrets and no warehouse account:
 
-1. `python data/generate.py --check`: the committed seeds are exactly what the generator writes (nobody edited a CSV by hand).
-2. `timeout 120 dbt build`: the project builds from a fresh clone under the two-minute budget (AC-1), tests included.
-3. `dbt build` again: the incremental model is idempotent; a second run changes nothing.
-4. `python scripts/export_samples.py --check`: the committed samples are exactly what the second build produces (AC-8).
+1. `python data/generate.py --check`: the committed seeds are exactly what the generator writes.
+2. `timeout 120 dbt build --vars '{loaded_through: "2026-10-31 23:59:59"}'`: the project builds from a fresh clone
+   under the two-minute budget (AC-1), tests included, with the loads up to October 31 at midnight.
+3. `dbt build`: the later loads arrive (late lines, corrections, the November cancellation of an August order) and
+   the incremental model takes them.
+4. `python scripts/export_samples.py --check`: the committed samples, written by one full build and including the
+   MCP answer, match the incremental result (AC-8).
+5. `dbt build` a third time, and the samples check again: a rerun changes nothing.
+6. `sqlfluff lint models tests`: SQL lint with the dbt templater ([config](dbt/.sqlfluff)).
+7. `mf validate-configs`: the semantic layer's own validations and its checks against the DuckDB build.
+8. `dbt docs generate --static`: the docs site the pages workflow publishes.
+9. `python -m pytest`: the evaluation set, the MCP guards and protocol, the hook, the catalog.
+
+## Working on it with an AI coding agent
+
+[`CLAUDE.md`](CLAUDE.md) is the working agreement for an agent in this directory: the commands above, and the
+rules (seeds and samples are generated, contracts change only with a version bump, a metric never changes meaning
+under the same name, evaluation answers stay independent of the marts, the MCP server stays read-only).
+[`.claude/settings.json`](.claude/settings.json) allows exactly the commands CLAUDE.md lists (no wildcards), denies
+`dbt ... --add-package`, `--target` and `sqlfluff --library-path`, and runs a
+[PreToolUse hook](.claude/hooks/protect_generated.py) that blocks a hand edit of a seed CSV or a sample and names
+the command that regenerates it; the hook starts with python3 or python and blocks when it has no Python or cannot
+read the call. Claude Code reads that settings file only when it is started in `reference-stack/`; it loads
+CLAUDE.md as soon as it reads a file here, even when started at the repository root.
 
 ## Which case-study pattern each part reproduces
 
@@ -83,10 +223,13 @@ The [`reference-stack` workflow](../.github/workflows/reference-stack.yml), with
 |---|---|---|
 | Medallion layers with explicit Bronze mirrors | [CS-01](../case-studies/01-multi-client-dbt-dagster-platform.md) | `dbt/models/bronze`, `silver`, `gold`; `generate_schema_name` names the layers |
 | Incremental models with a lookback, dedup on the latest load | [CS-01](../case-studies/01-multi-client-dbt-dagster-platform.md), [CS-04](../case-studies/04-lakehouse-every-15-minutes.md) | `slv_order_lines` (`delete+insert`, `lookback_days`), `slv_orders`, `slv_inventory_daily` |
-| A contract between the pipeline and what reads it | [CS-02](../case-studies/02-producer-consumer-contract.md) | dbt contracts enforced on Gold (`_gold.yml`); the generated-types sync is wave 2 |
+| A contract between the pipeline and what reads it | [CS-02](../case-studies/02-producer-consumer-contract.md) | dbt contracts enforced on Gold and the marts; the generated-types sync is a later wave |
 | Five copies of the purchasing engine became one macro | [CS-02](../case-studies/02-producer-consumer-contract.md), [CS-03](../case-studies/03-inventory-intelligence-product.md) | `stock_status` and `reorder_quantity` serve buying and transfer channels; the channel row supplies lead time, cycle and safety days |
 | One status rule, a missing metric shows the reason | [CS-03](../case-studies/03-inventory-intelligence-product.md), [demos](../demos/README.md) | `stock_status`; `days_of_cover_note`; the test `a_missing_metric_shows_its_reason` |
-| Reconciliation before a number ships | [CS-03](../case-studies/03-inventory-intelligence-product.md), [CS-05](../case-studies/05-agentic-extraction-platform.md) | `assert_gold_revenue_reconciles_to_silver`; the samples drift check |
+| One truth per figure, with its provenance | [CS-07](../case-studies/07-self-service-bi-and-design-process.md) | One definition per metric in the semantic layer; every MCP answer names its definition, relations and `as_of_date` |
+| Reconciliation before a number ships | [CS-03](../case-studies/03-inventory-intelligence-product.md), [CS-05](../case-studies/05-agentic-extraction-platform.md) | `assert_gold_revenue_reconciles_to_silver`, `assert_marts_reconcile_to_gold`; the samples drift check |
+| Evaluation gates for what an agent answers | [CS-06](../case-studies/06-agentic-delivery-at-scale.md) | `evals/questions.yml` and `tests/test_evals.py`, in CI |
+| House rules for agents, and a deterministic gate for a rule that must hold every time | [CS-06](../case-studies/06-agentic-delivery-at-scale.md), [Playbook](../practices/agentic-delivery-playbook.md) | `CLAUDE.md`; the hook in `.claude/`; the `--check` steps in CI |
 | Generated artifacts verified in CI, not trusted | [CS-02](../case-studies/02-producer-consumer-contract.md), [CS-06](../case-studies/06-agentic-delivery-at-scale.md) | `generate.py --check`, `export_samples.py --check` |
 | Every change by PR under required checks | [Playbook](../practices/agentic-delivery-playbook.md) | the `reference-stack` and `checks` workflows on this repository |
 
@@ -96,18 +239,33 @@ The [`reference-stack` workflow](../.github/workflows/reference-stack.yml), with
   The generator plants the hard cases (two versions of an order, corrected lines, duplicate snapshots, cancelled
   orders, SKUs without demand) so the tests have something real to catch. Dates are fixed (`as_of_date` =
   2026-10-31) so the build is reproducible; a recency test would therefore be wrong here and is left out.
-- **DuckDB, not a warehouse.** The point is a stack anyone can run in two minutes with no account. The SQL is
-  standard where it can be (`qualify`, window functions, `interval`); a Snowflake profile is wave 2.
-- **`delete+insert`, not `merge`.** The simplest incremental strategy that makes a late correction replace its
-  first version by key, on every adapter. The lookback is a project variable, as in production.
-- **Contracts on Gold only.** Gold is what other systems read; Bronze and Silver are free to change shape as long
-  as Gold keeps its promise and the reconciliation test holds.
+- **DuckDB, not a warehouse.** The point is a stack anyone can run in minutes with no account. The models use
+  DuckDB syntax in places (`::` casts, `generate_series`, `isodow`), so a Snowflake or BigQuery profile alone would
+  not build them; the cross-database macros and the profiles are the next wave.
+- **Marts next to Gold, not instead of it.** Gold keeps the wide tables the dashboards and the purchase guide
+  read; the marts are the dimensional model a semantic layer and a BI tool want. Both come from Silver, and a test
+  ties them together to the cent.
+- **The semantic layer runs in-process.** dbt Core 1.12 ships MetricFlow; the MCP server loads
+  `target/semantic_manifest.json`, asks MetricFlow for the SQL and runs it on its own read-only connection. No
+  dbt Cloud account and no hosted API. The server reloads the manifest when a build rewrites it.
+- **The agent asks for metrics, not SQL.** `query_metric` takes names, dates and values, so two agents asking the
+  same question get the same number. `run_sql` is the escape hatch for lookups, behind the guards above.
+- **Keys.** Dimension keys are surrogate hashes of the natural key (`channel_key`, `product_key`, via
+  `dbt_utils.generate_surrogate_key`), so a fact never depends on a code that could be renamed; `date_key` is the
+  smart integer yyyymmdd, readable and sortable; `order_line_key` and `order_id` stay natural, because they are the
+  source's own identifiers and nothing else would describe them better.
+- **Replaying the loads.** The variable `loaded_through` lets Bronze see only the loads up to a moment. CI builds
+  once through October 31 and again with everything, so the incremental model is tested on data that really
+  arrives late, and the result must equal one full build.
+- **Contracts on Gold and the marts.** They are what other systems read; Bronze and Silver are free to change shape
+  as long as the contracts and the reconciliation tests hold.
 - **Samples as Markdown.** A reviewer should see the output in the browser. Because CI regenerates them, the
   samples cannot drift from the code, which is the same idea as the generated types in CS-02.
+- **One expected warning.** dbt 1.12 also writes an Open Semantic Interchange document and warns that the
+  cumulative metric's window cannot be represented there; the metric itself validates and runs.
 
 ## Not here yet
 
-The [roadmap](ROADMAP.md) lists the next waves: the `contract.yml` with generated TypeScript types and a drift
-check (wave 2), a per-channel configuration table and the shadow-build zero-diff gate (wave 3), Dagster
-definitions with the manifest-driven closure sensor (wave 4), the governance workflows (wave 5), and the
-visualization layer over this Gold (Phase 3).
+The [roadmap](ROADMAP.md) lists the next waves: Snowflake and BigQuery profiles with cross-database SQL, Dagster
+definitions with the manifest-driven sensor, an Airflow (Astronomer Cosmos) variant, and a BI layer (Lightdash,
+Power BI) over this semantic layer.

@@ -1,0 +1,41 @@
+# SQL lint for the dbt project. Run from reference-stack/dbt after `dbt deps`: `sqlfluff lint models tests`.
+# The dbt templater compiles each model the way dbt does, so refs, vars and macros resolve to real SQL.
+[sqlfluff]
+templater = dbt
+dialect = duckdb
+max_line_length = 120
+# House style, kept on purpose:
+#   LT09  short selects inside a CTE may sit on one line (`select channel_code, supplied_from from ...`);
+#   ST06  columns are ordered by meaning (keys, attributes, measures), not by expression type.
+exclude_rules = LT09, ST06
+
+[sqlfluff:templater:dbt]
+project_dir = .
+profiles_dir = .
+target_path = target/sqlfluff
+
+[sqlfluff:indentation]
+indent_unit = space
+tab_space_size = 4
+
+# Aliases are aligned within each select clause, as the models were written.
+[sqlfluff:layout:type:alias_expression]
+spacing_before = align
+align_within = select_clause
+align_scope = bracketed
+
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.functions]
+extended_capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.literals]
+capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.types]
+extended_capitalisation_policy = lower
+
+# `inner join slv_orders as o on o.order_id = l.order_id`: the joined table comes first in the condition.
+[sqlfluff:rules:structure.join_condition_order]
+preferred_first_table_in_join_clause = later
